@@ -1,4 +1,26 @@
-# You can override the included template(s) by including variable overrides
+stages:
+  - prepare
+  - ingest
+  - deploy
+
+variables:
+  AWS_REGION: us-west-2
+
+# Dev branch CI job
+ingest_dev:
+  stage: ingest
+  script:
+    - echo "🚧 Ingesting Tenable data in DEV environment"
+  only:
+    - dev
+
+# Prod branch CI job
+ingest_prod:
+  stage: ingest
+  script:
+    - echo "🚀 Ingesting Tenable data in PROD environment"
+  only:
+    - prod# You can override the included template(s) by including variable overrides
 # SAST customization: https://docs.gitlab.com/ee/user/application_security/sast/#customizing-the-sast-settings
 # Secret Detection customization: https://docs.gitlab.com/ee/user/application_security/secret_detection/pipeline/#customization
 # Dependency Scanning customization: https://docs.gitlab.com/ee/user/application_security/dependency_scanning/#customizing-the-dependency-scanning-settings
