@@ -1,25 +1,187 @@
 stages:
-  - prepare
+  - export
   - ingest
-  - deploy
+  - transform
+  - cleanup
 
 variables:
   AWS_REGION: us-west-2
+  GO_VERSION: "1.21"
+  PYTHON_VERSION: "3.11"
 
-ingest_dev:
-  stage: ingest
-  script:
-    - echo "🚧 Ingesting Tenable data in DEV environment"
+# Daily scheduled pipeline (runs at 2 AM UTC)
+.scheduled_job_template: &scheduled_job
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web" && $MANUAL_RUN == "true"
   tags:
     - local
-  only:
-    - dev
 
-ingest_prod:
-  stage: ingest
+# Export Tenable Data (Step 1)
+export_tenable_data:
+  <<: *scheduled_job
+  stage: export
+  image: golang:${GO_VERSION}-alpine
+  before_script:
+    - apk update && apk add --no-cache git ca-certificates tzdata
+    - cd tenable-go
+    - go mod tidy
   script:
-    - echo "🚀 Ingesting Tenable data in PROD environment"
-  tags:
-    - local
-  only:
-    - prod
+    - echo "🔄 Starting Tenable data export..."
+    - echo "Using Access Key: ${TENABLE_ACCESS_KEY:0:8}..." 
+    - |
+      # Create .env file for Go applications
+      cat > .env << EOF
+      TENABLE_ACCESS_KEY=${TENABLE_ACCESS_KEY}
+      TENABLE_SECRET_KEY=${TENABLE_SECRET_KEY}
+      EOF
+    - echo "📊 Exporting Assets..."
+    - go run ./cmd/export-assets
+    - echo "🛡️ Exporting Vulnerabilities..."  
+    - go run ./cmd/export-vulns
+    - echo "✅ Data export completed"
+    - ls -la data/
+  artifacts:
+    paths:
+      - tenable-go/data/*.ndjson
+    expire_in: 7 days
+    reports:
+      dotenv: tenable-go/.env
+  environment:
+    name: $CI_COMMIT_REF_NAME
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - api_failure
+
+# Ingest to Snowflake (Step 2)
+ingest_to_snowflake:
+  <<: *scheduled_job
+  stage: ingest
+  image: python:${PYTHON_VERSION}-slim
+  needs: 
+    - export_tenable_data
+  before_script:
+    - apt-get update && apt-get install -y curl
+    - pip install --upgrade pip
+    - pip install snowflake-cli-labs[pandas,secure-local-storage]
+  script:
+    - echo "❄️ Starting Snowflake ingestion..."
+    - cd tenable-go
+    - |
+      # Configure Snowflake connection
+      snow --config-file /tmp/snow_config.toml connection add tenable_conn \
+        --account "${SNOWFLAKE_ACCOUNT}" \
+        --user "${SNOWFLAKE_USER}" \
+        --password "${SNOWFLAKE_PASSWORD}" \
+        --warehouse "${SNOWFLAKE_WAREHOUSE}" \
+        --database "${SNOWFLAKE_DATABASE}" \
+        --schema "${SNOWFLAKE_SCHEMA}" \
+        --role "${SNOWFLAKE_ROLE}"
+    - |
+      # Function to upload file to Snowflake
+      upload_to_snowflake() {
+        local file_path=$1
+        local table_name=$2
+        local stage_name="@TENABLE_STAGE"
+        
+        echo "📤 Uploading ${file_path} to ${stage_name}..."
+        
+        # Upload to stage
+        snow --config-file /tmp/snow_config.toml sql \
+          -q "PUT 'file://${PWD}/${file_path}' ${stage_name} AUTO_COMPRESS=FALSE OVERWRITE=TRUE;" \
+          --connection tenable_conn
+        
+        # Copy from stage to table
+        local filename=$(basename "$file_path")
+        echo "📥 Copying ${filename} to ${table_name}..."
+        
+        snow --config-file /tmp/snow_config.toml sql \
+          -q "COPY INTO ${table_name} FROM ${stage_name}/${filename} FILE_FORMAT = (TYPE = 'JSON');" \
+          --connection tenable_conn
+          
+        echo "✅ Successfully ingested ${filename} to ${table_name}"
+      }
+    - |
+      # Upload all ndjson files
+      for file in data/*.ndjson; do
+        if [[ -f "$file" ]]; then
+          if [[ $file == *"assets"* ]]; then
+            upload_to_snowflake "$file" "RAW.TENABLE_ASSET_DATA"
+          elif [[ $file == *"vulns"* ]]; then
+            upload_to_snowflake "$file" "RAW.TENABLE_VULN_DATA"
+          fi
+        fi
+      done
+    - echo "✅ Snowflake ingestion completed"
+  environment:
+    name: $CI_COMMIT_REF_NAME
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+
+# Transform Data (Step 3)
+transform_snowflake_data:
+  <<: *scheduled_job
+  stage: transform
+  image: python:${PYTHON_VERSION}-slim
+  needs:
+    - ingest_to_snowflake
+  before_script:
+    - pip install --upgrade pip
+    - pip install -r automation/scripts/requirements.txt
+  script:
+    - echo "🔄 Starting data transformation..."
+    - cd automation/scripts
+    - python transform_tenable_data.py
+    - echo "✅ Data transformation completed"
+  environment:
+    name: $CI_COMMIT_REF_NAME
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+
+# Cleanup old data files (Step 4)
+cleanup_old_data:
+  <<: *scheduled_job
+  stage: cleanup
+  image: python:${PYTHON_VERSION}-slim
+  needs:
+    - transform_snowflake_data
+  before_script:
+    - pip install --upgrade pip
+    - pip install -r automation/scripts/requirements.txt
+  script:
+    - echo "🧹 Cleaning up old data..."
+    - cd automation/scripts
+    - python cleanup_old_data.py
+    - echo "✅ Cleanup completed" 
+  environment:
+    name: $CI_COMMIT_REF_NAME
+  when: always
+
+# Development pipeline (manual trigger)
+dev_pipeline:
+  extends: export_tenable_data
+  rules:
+    - if: $CI_COMMIT_BRANCH == "dev" && $CI_PIPELINE_SOURCE == "push"
+  variables:
+    TENABLE_ACCESS_KEY: $DEV_TENABLE_ACCESS_KEY
+    TENABLE_SECRET_KEY: $DEV_TENABLE_SECRET_KEY
+    SNOWFLAKE_ACCOUNT: $DEV_SNOWFLAKE_ACCOUNT
+    SNOWFLAKE_DATABASE: $DEV_SNOWFLAKE_DATABASE
+
+# Production pipeline (protected)
+prod_pipeline:
+  extends: export_tenable_data  
+  rules:
+    - if: $CI_COMMIT_BRANCH == "prod" && $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "schedule"
+  variables:
+    TENABLE_ACCESS_KEY: $PROD_TENABLE_ACCESS_KEY
+    TENABLE_SECRET_KEY: $PROD_TENABLE_SECRET_KEY
+    SNOWFLAKE_ACCOUNT: $PROD_SNOWFLAKE_ACCOUNT
+    SNOWFLAKE_DATABASE: $PROD_SNOWFLAKE_DATABASE
