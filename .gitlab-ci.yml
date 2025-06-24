@@ -14,8 +14,6 @@ variables:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
     - if: $CI_PIPELINE_SOURCE == "web" && $MANUAL_RUN == "true"
-  tags:
-    - local
 
 # Export Tenable Data (Step 1)
 export_tenable_data:
@@ -246,5 +244,3 @@ health_check:
     - if: $CI_PIPELINE_SOURCE == "web" && $RUN_HEALTH_CHECK == "true"
     - when: manual
       allow_failure: true
-  tags:
-    - local
