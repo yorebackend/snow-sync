@@ -138,7 +138,7 @@ transform_snowflake_data:
     - echo "🔄 Starting data transformation..."
     - cd automation/scripts
     - |
-      if [ "$USE_VAULT" = "true" ] && [ -n "$VAULT_ADDR" ]; then
+      if [ "$USE_VAULT" = "true" ]; then
         echo "🗝️ Using enterprise Vault for secret management"
         export VAULT_ADDR="https://secrets.delta.prd.us-west-2.aws.domain.com"
         export VAULT_TOKEN=$(vault write auth/jwt/login role=appsec_lower jwt="$CI_JOB_JWT_V2" -format=json | jq -r .auth.client_token)
@@ -175,7 +175,7 @@ cleanup_old_data:
     - echo "🧹 Cleaning up old data..."
     - cd automation/scripts
     - |
-      if [ "$USE_VAULT" = "true" ] && [ -n "$VAULT_ADDR" ]; then
+      if [ "$USE_VAULT" = "true" ]; then
         echo "🗝️ Using enterprise Vault for secret management"
         export VAULT_ADDR="https://secrets.delta.prd.us-west-2.aws.domain.com"
         export VAULT_TOKEN=$(vault write auth/jwt/login role=appsec_lower jwt="$CI_JOB_JWT_V2" -format=json | jq -r .auth.client_token)
@@ -229,7 +229,7 @@ health_check:
     - echo "🔍 Checking pipeline health..."
     - cd automation/scripts
     - |
-      if [ "$USE_VAULT" = "true" ] && [ -n "$VAULT_ADDR" ]; then
+      if [ "$USE_VAULT" = "true" ]; then
         echo "🗝️ Using enterprise Vault for secret management"
         export VAULT_ADDR="https://secrets.delta.prd.us-west-2.aws.domain.com"
         export VAULT_TOKEN=$(vault write auth/jwt/login role=appsec_lower jwt="$CI_JOB_JWT_V2" -format=json | jq -r .auth.client_token)
