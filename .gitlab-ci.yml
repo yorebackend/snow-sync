@@ -61,8 +61,8 @@ ingest_to_snowflake:
     - export_tenable_data
   before_script:
     - apt-get update && apt-get install -y curl
-    - pip install --upgrade pip
-    - pip install snowflake-cli-labs[pandas,secure-local-storage]
+    - pip install --upgrade pip --break-system-packages
+    - pip install snowflake-cli-labs[pandas,secure-local-storage] --break-system-packages
   script:
     - echo "❄️ Starting Snowflake ingestion..."
     - cd tenable-go
