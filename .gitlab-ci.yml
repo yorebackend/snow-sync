@@ -28,9 +28,8 @@ export_tenable_data:
     - go mod tidy
   script:
     - echo "🔄 Starting Tenable data export..."
-    - echo "Using Access Key: ${TENABLE_ACCESS_KEY:0:8}..." 
+    - echo "Using Access Key ${TENABLE_ACCESS_KEY:0:8}..." 
     - |
-      # Create .env file for Go applications
       cat > .env << EOF
       TENABLE_ACCESS_KEY=${TENABLE_ACCESS_KEY}
       TENABLE_SECRET_KEY=${TENABLE_SECRET_KEY}
