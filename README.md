@@ -109,9 +109,19 @@ tenable-data-ingestion/
 
 ## 🔒 Security & Compliance
 
+### Traditional Security (Environment Variables)
 - **Encrypted credentials** stored in GitLab environment variables
 - **Separate dev/prod environments** with different API keys
 - **No credentials in code** or logs
+
+### Enhanced Security (HashiCorp Vault Integration) 🆕
+- **🗝️ Centralized secret management** with HashiCorp Vault
+- **🔄 Automatic secret rotation** and access control
+- **📋 Comprehensive audit trails** for all secret access
+- **🛡️ Advanced encryption** at rest and in transit
+- **🎯 Fine-grained permissions** with Vault policies
+
+### Common Security Features
 - **Data encryption** in transit and at rest
 - **Access control** via Snowflake RBAC
 - **Audit logging** throughout the pipeline
@@ -168,9 +178,33 @@ go run ./cmd/export-vulns --date 2024-01-01
 ## 📚 Documentation
 
 - **[Complete Setup Guide](automation/docs/AUTOMATION_SETUP.md)** - Detailed configuration and setup
+- **[HashiCorp Vault Integration](automation/docs/VAULT_SETUP.md)** - 🆕 Secure credential management
 - **[Go Tools Documentation](tenable-go/README.md)** - Export tools usage and features
 - **Pipeline Configuration** - See `.gitlab-ci.yml` for stage definitions
 - **Python Scripts** - Inline documentation in `automation/scripts/` directory
+
+### 🗝️ Using HashiCorp Vault (Optional)
+
+For enhanced security, you can use HashiCorp Vault instead of GitLab environment variables:
+
+```bash
+# Fix Vault PATH issue (Windows)
+PowerShell -ExecutionPolicy Bypass -File automation/scripts/fix_vault_path.ps1
+
+# Test Vault integration
+python automation/scripts/vault_config.py --action test --environment prod
+
+# Run scripts with Vault
+python automation/scripts/vault_wrapper.py transform --environment prod
+python automation/scripts/vault_wrapper.py cleanup --environment prod
+python automation/scripts/vault_wrapper.py status --environment prod
+```
+
+**Vault Benefits:**
+- 🔐 Centralized secret management
+- 🔄 Automatic credential rotation  
+- 📋 Full audit trails
+- 🎯 Fine-grained access control
 
 ## 🆘 Troubleshooting
 

@@ -1,0 +1,10 @@
+[connections.default]
+account = "AVALARA-AVALARA_AWS_US_WEST_2"
+user = "AVASEC_DEPLOYER_DEV_SA"
+authenticator = "SNOWFLAKE_JWT"
+private_key_path = "${SNOWFLAKE_CONNECTIONS_DEFAULT_PRIVATE_KEY_PATH}"
+private_key_passphrase = "${SNOWFLAKE_CONNECTIONS_DEFAULT_PRIVATE_KEY_PASSPHRASE}"
+role = "AVASEC_DEPLOYER_DEV_ROLE"
+warehouse = "ANALYTICS_WH_XS"
+database = "AVASEC_VULNMGMT_DEV"
+schema = "RAW" 

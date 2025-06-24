@@ -126,16 +126,31 @@ ingest_to_snowflake:
 transform_snowflake_data:
   <<: *scheduled_job
   stage: transform
-  image: python:${PYTHON_VERSION}-slim
+  image: hashicorp/vault:latest
   needs:
     - ingest_to_snowflake
+  tags:
+    - aws
+    - prd
+    - us-west-2
   before_script:
-    - pip install --upgrade pip
-    - pip install -r automation/scripts/requirements.txt
+    - apk add --no-cache python3 py3-pip jq
+    - pip3 install --upgrade pip
+    - pip3 install -r automation/scripts/requirements.txt
   script:
     - echo "🔄 Starting data transformation..."
     - cd automation/scripts
-    - python transform_tenable_data.py
+    - |
+      if [ "$USE_VAULT" = "true" ] && [ -n "$VAULT_ADDR" ]; then
+        echo "🗝️ Using enterprise Vault for secret management"
+        export VAULT_ADDR="https://secrets.delta.prd.us-west-2.aws.domain.com"
+        export VAULT_TOKEN=$(vault write auth/jwt/login role=appsec_lower jwt="$CI_JOB_JWT_V2" -format=json | jq -r .auth.client_token)
+        python vault_config.py --action inject --environment ${CI_ENVIRONMENT_NAME:-dev}
+        python transform_tenable_data.py
+      else
+        echo "🔧 Using environment variables for credentials"
+        python transform_tenable_data.py
+      fi
     - echo "✅ Data transformation completed"
   environment:
     name: $CI_COMMIT_REF_NAME
@@ -148,16 +163,31 @@ transform_snowflake_data:
 cleanup_old_data:
   <<: *scheduled_job
   stage: cleanup
-  image: python:${PYTHON_VERSION}-slim
+  image: hashicorp/vault:latest
   needs:
     - transform_snowflake_data
+  tags:
+    - aws
+    - prd
+    - us-west-2
   before_script:
-    - pip install --upgrade pip
-    - pip install -r automation/scripts/requirements.txt
+    - apk add --no-cache python3 py3-pip jq
+    - pip3 install --upgrade pip
+    - pip3 install -r automation/scripts/requirements.txt
   script:
     - echo "🧹 Cleaning up old data..."
     - cd automation/scripts
-    - python cleanup_old_data.py
+    - |
+      if [ "$USE_VAULT" = "true" ] && [ -n "$VAULT_ADDR" ]; then
+        echo "🗝️ Using enterprise Vault for secret management"
+        export VAULT_ADDR="https://secrets.delta.prd.us-west-2.aws.domain.com"
+        export VAULT_TOKEN=$(vault write auth/jwt/login role=appsec_lower jwt="$CI_JOB_JWT_V2" -format=json | jq -r .auth.client_token)
+        python vault_config.py --action inject --environment ${CI_ENVIRONMENT_NAME:-dev}
+        python cleanup_old_data.py
+      else
+        echo "🔧 Using environment variables for credentials"
+        python cleanup_old_data.py
+      fi
     - echo "✅ Cleanup completed" 
   environment:
     name: $CI_COMMIT_REF_NAME
@@ -185,3 +215,37 @@ prod_pipeline:
     TENABLE_SECRET_KEY: $PROD_TENABLE_SECRET_KEY
     SNOWFLAKE_ACCOUNT: $PROD_SNOWFLAKE_ACCOUNT
     SNOWFLAKE_DATABASE: $PROD_SNOWFLAKE_DATABASE
+
+# Health check job (can be run manually or scheduled)
+health_check:
+  stage: transform
+  image: hashicorp/vault:latest
+  tags:
+    - aws
+    - prd
+    - us-west-2
+  before_script:
+    - apk add --no-cache python3 py3-pip jq
+    - pip3 install --upgrade pip
+    - pip3 install -r automation/scripts/requirements.txt
+  script:
+    - echo "🔍 Checking pipeline health..."
+    - cd automation/scripts
+    - |
+      if [ "$USE_VAULT" = "true" ] && [ -n "$VAULT_ADDR" ]; then
+        echo "🗝️ Using enterprise Vault for secret management"
+        export VAULT_ADDR="https://secrets.delta.prd.us-west-2.aws.domain.com"
+        export VAULT_TOKEN=$(vault write auth/jwt/login role=appsec_lower jwt="$CI_JOB_JWT_V2" -format=json | jq -r .auth.client_token)
+        python vault_config.py --action inject --environment ${CI_ENVIRONMENT_NAME:-dev}
+        python check_pipeline_status.py
+      else
+        echo "🔧 Using environment variables for credentials"
+        python check_pipeline_status.py
+      fi
+    - echo "✅ Health check completed"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web" && $RUN_HEALTH_CHECK == "true"
+    - when: manual
+      allow_failure: true
+  tags:
+    - local
