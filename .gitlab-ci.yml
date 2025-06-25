@@ -1,3 +1,9 @@
+# Include avactl templates (like the working team)
+include:
+  - project: cip/tools/avactl/avactl
+    ref: main
+    file: gitlab-templates/avactl/avactl.yaml
+
 # QUICK FIX: To bypass Vault issues entirely, set USE_VAULT=false and configure these variables in GitLab CI/CD:
 # Variables to set in GitLab CI/CD Settings -> Variables:
 # - TENABLE_ACCESS_KEY: Your Tenable access key
@@ -147,18 +153,26 @@ transform_snowflake_data:
     - apt-get update && apt-get install -y curl jq gcc g++ build-essential python3-dev libffi-dev libssl-dev
     - pip install --upgrade pip
     - pip install -r automation/scripts/requirements.txt
+    # Setup avactl if using Vault (using proper API like avactl-install.ps1)
+    - |
+      if [ "$USE_VAULT" = "true" ]; then
+        echo "🗝️ Setting up avactl for secret management"
+        # Get the actual download URL from the API (like the PowerShell script does)
+        AVACTL_API_URL="https://artifacts.platform.avalara.io/artifactory/api/storage/phoenix-generic-local/avactl/amd64/linux/?lastModified"
+        echo "Getting avactl download URL from API..."
+        AVACTL_METADATA_URL=$(curl -s "$AVACTL_API_URL" | jq -r '.uri')
+        AVACTL_DOWNLOAD_URL=$(curl -s "$AVACTL_METADATA_URL" | jq -r '.downloadUri')
+        echo "Downloading avactl from: $AVACTL_DOWNLOAD_URL"
+        curl -L "$AVACTL_DOWNLOAD_URL" -o /usr/local/bin/avactl
+        chmod +x /usr/local/bin/avactl
+        echo "avactl installed successfully"
+      fi
   script:
     - echo "🔄 Starting data transformation..."
     - cd automation/scripts
     - |
       if [ "$USE_VAULT" = "true" ]; then
         echo "🗝️ Using avactl for secret management"
-        # Install avactl if not available
-        if ! command -v avactl &> /dev/null; then
-          echo "Installing avactl..."
-          curl -L https://artifacts.platform.avalara.io/artifactory/phoenix-generic-local/avactl/amd64/linux/avactl -o /usr/local/bin/avactl
-          chmod +x /usr/local/bin/avactl
-        fi
         # Copy secrets using avactl (similar to working pipeline)
         avactl secrets copy --cluster-id gamma --environment dev --namespace security-etl-data-ingestion --secret-name tenable --team appsec
         python transform_tenable_data.py
@@ -189,19 +203,27 @@ cleanup_old_data:
     - apt-get update && apt-get install -y curl jq gcc g++ build-essential python3-dev libffi-dev libssl-dev
     - pip install --upgrade pip
     - pip install -r automation/scripts/requirements.txt
+    # Setup avactl if using Vault (using proper API like avactl-install.ps1)
+    - |
+      if [ "$USE_VAULT" = "true" ]; then
+        echo "🗝️ Setting up avactl for secret management"
+        # Get the actual download URL from the API (like the PowerShell script does)
+        AVACTL_API_URL="https://artifacts.platform.avalara.io/artifactory/api/storage/phoenix-generic-local/avactl/amd64/linux/?lastModified"
+        echo "Getting avactl download URL from API..."
+        AVACTL_METADATA_URL=$(curl -s "$AVACTL_API_URL" | jq -r '.uri')
+        AVACTL_DOWNLOAD_URL=$(curl -s "$AVACTL_METADATA_URL" | jq -r '.downloadUri')
+        echo "Downloading avactl from: $AVACTL_DOWNLOAD_URL"
+        curl -L "$AVACTL_DOWNLOAD_URL" -o /usr/local/bin/avactl
+        chmod +x /usr/local/bin/avactl
+        echo "avactl installed successfully"
+      fi
   script:
     - echo "🧹 Cleaning up old data..."
     - cd automation/scripts
     - |
       if [ "$USE_VAULT" = "true" ]; then
         echo "🗝️ Using avactl for secret management"
-        # Install avactl if not available
-        if ! command -v avactl &> /dev/null; then
-          echo "Installing avactl..."
-          curl -L https://artifacts.platform.avalara.io/artifactory/phoenix-generic-local/avactl/amd64/linux/avactl -o /usr/local/bin/avactl
-          chmod +x /usr/local/bin/avactl
-        fi
-        # Copy secrets using avactl (similar to working pipeline)
+        # avactl should already be installed from before_script, just copy secrets
         avactl secrets copy --cluster-id gamma --environment dev --namespace security-etl-data-ingestion --secret-name tenable --team appsec
         python cleanup_old_data.py
       else
@@ -248,19 +270,27 @@ health_check:
     - apt-get update && apt-get install -y curl jq gcc g++ build-essential python3-dev libffi-dev libssl-dev
     - pip install --upgrade pip
     - pip install -r automation/scripts/requirements.txt
+    # Setup avactl if using Vault (using proper API like avactl-install.ps1)
+    - |
+      if [ "$USE_VAULT" = "true" ]; then
+        echo "🗝️ Setting up avactl for secret management"
+        # Get the actual download URL from the API (like the PowerShell script does)
+        AVACTL_API_URL="https://artifacts.platform.avalara.io/artifactory/api/storage/phoenix-generic-local/avactl/amd64/linux/?lastModified"
+        echo "Getting avactl download URL from API..."
+        AVACTL_METADATA_URL=$(curl -s "$AVACTL_API_URL" | jq -r '.uri')
+        AVACTL_DOWNLOAD_URL=$(curl -s "$AVACTL_METADATA_URL" | jq -r '.downloadUri')
+        echo "Downloading avactl from: $AVACTL_DOWNLOAD_URL"
+        curl -L "$AVACTL_DOWNLOAD_URL" -o /usr/local/bin/avactl
+        chmod +x /usr/local/bin/avactl
+        echo "avactl installed successfully"
+      fi
   script:
     - echo "🔍 Checking pipeline health..."
     - cd automation/scripts
     - |
       if [ "$USE_VAULT" = "true" ]; then
         echo "🗝️ Using avactl for secret management"
-        # Install avactl if not available
-        if ! command -v avactl &> /dev/null; then
-          echo "Installing avactl..."
-          curl -L https://artifacts.platform.avalara.io/artifactory/phoenix-generic-local/avactl/amd64/linux/avactl -o /usr/local/bin/avactl
-          chmod +x /usr/local/bin/avactl
-        fi
-        # Copy secrets using avactl (similar to working pipeline)
+        # avactl should already be installed from before_script, just copy secrets
         avactl secrets copy --cluster-id gamma --environment dev --namespace security-etl-data-ingestion --secret-name tenable --team appsec
         python check_pipeline_status.py
       else
