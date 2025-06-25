@@ -163,9 +163,17 @@ transform_snowflake_data:
         AVACTL_METADATA_URL=$(curl -s "$AVACTL_API_URL" | jq -r '.uri')
         AVACTL_DOWNLOAD_URL=$(curl -s "$AVACTL_METADATA_URL" | jq -r '.downloadUri')
         echo "Downloading avactl from: $AVACTL_DOWNLOAD_URL"
-        curl -L "$AVACTL_DOWNLOAD_URL" -o /usr/local/bin/avactl
+        # Download to temporary location and extract (it's a tar.gz file)
+        curl -L "$AVACTL_DOWNLOAD_URL" -o /tmp/avactl.tar.gz
+        echo "Extracting avactl archive..."
+        tar -xzf /tmp/avactl.tar.gz -C /tmp/
+        # Find the avactl binary in the extracted files and copy it
+        find /tmp -name "avactl" -type f -exec cp {} /usr/local/bin/avactl \;
         chmod +x /usr/local/bin/avactl
+        # Clean up
+        rm -f /tmp/avactl.tar.gz
         echo "avactl installed successfully"
+        /usr/local/bin/avactl --version || echo "avactl version check failed, but continuing..."
       fi
   script:
     - echo "🔄 Starting data transformation..."
@@ -213,9 +221,17 @@ cleanup_old_data:
         AVACTL_METADATA_URL=$(curl -s "$AVACTL_API_URL" | jq -r '.uri')
         AVACTL_DOWNLOAD_URL=$(curl -s "$AVACTL_METADATA_URL" | jq -r '.downloadUri')
         echo "Downloading avactl from: $AVACTL_DOWNLOAD_URL"
-        curl -L "$AVACTL_DOWNLOAD_URL" -o /usr/local/bin/avactl
+        # Download to temporary location and extract (it's a tar.gz file)
+        curl -L "$AVACTL_DOWNLOAD_URL" -o /tmp/avactl.tar.gz
+        echo "Extracting avactl archive..."
+        tar -xzf /tmp/avactl.tar.gz -C /tmp/
+        # Find the avactl binary in the extracted files and copy it
+        find /tmp -name "avactl" -type f -exec cp {} /usr/local/bin/avactl \;
         chmod +x /usr/local/bin/avactl
+        # Clean up
+        rm -f /tmp/avactl.tar.gz
         echo "avactl installed successfully"
+        /usr/local/bin/avactl --version || echo "avactl version check failed, but continuing..."
       fi
   script:
     - echo "🧹 Cleaning up old data..."
@@ -280,9 +296,17 @@ health_check:
         AVACTL_METADATA_URL=$(curl -s "$AVACTL_API_URL" | jq -r '.uri')
         AVACTL_DOWNLOAD_URL=$(curl -s "$AVACTL_METADATA_URL" | jq -r '.downloadUri')
         echo "Downloading avactl from: $AVACTL_DOWNLOAD_URL"
-        curl -L "$AVACTL_DOWNLOAD_URL" -o /usr/local/bin/avactl
+        # Download to temporary location and extract (it's a tar.gz file)
+        curl -L "$AVACTL_DOWNLOAD_URL" -o /tmp/avactl.tar.gz
+        echo "Extracting avactl archive..."
+        tar -xzf /tmp/avactl.tar.gz -C /tmp/
+        # Find the avactl binary in the extracted files and copy it
+        find /tmp -name "avactl" -type f -exec cp {} /usr/local/bin/avactl \;
         chmod +x /usr/local/bin/avactl
+        # Clean up
+        rm -f /tmp/avactl.tar.gz
         echo "avactl installed successfully"
+        /usr/local/bin/avactl --version || echo "avactl version check failed, but continuing..."
       fi
   script:
     - echo "🔍 Checking pipeline health..."
