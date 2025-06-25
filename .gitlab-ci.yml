@@ -27,6 +27,12 @@ variables:
   AWS_REGION: us-west-2
   GO_VERSION: "1.21"
   PYTHON_VERSION: "3.11"
+  # avactl configuration (like the working team)
+  GT_AVA_CLUSTER_ID: gamma
+  GT_AVA_ENVIRONMENT: dev
+  GT_AVA_TEAM: appsec
+  # AWS configuration for avactl authentication
+  GT_AWS_ASSUME_ROLE_NAME: cip-appsec-aws-qa-us-west-2-gamma
 
 # Daily scheduled pipeline (runs at 2 AM UTC)
 .scheduled_job_template: &scheduled_job
@@ -181,8 +187,24 @@ transform_snowflake_data:
     - |
       if [ "$USE_VAULT" = "true" ]; then
         echo "🗝️ Using avactl for secret management"
-        # Copy secrets using avactl (similar to working pipeline)
-        avactl secrets copy --cluster-id gamma --environment dev --namespace security-etl-data-ingestion --secret-name tenable --team appsec
+        # Debug: Show GitLab project info for JWT troubleshooting
+        echo "GitLab Project: $CI_PROJECT_PATH"
+        echo "GitLab Namespace: $CI_PROJECT_NAMESPACE"
+        echo "GitLab Group: $CI_PROJECT_ROOT_NAMESPACE"
+        # Try copying secrets with debugging
+        echo "Attempting to copy secrets..."
+        avactl secrets copy --cluster-id $GT_AVA_CLUSTER_ID --environment $GT_AVA_ENVIRONMENT --namespace security-etl-data-ingestion --secret-name tenable --team $GT_AVA_TEAM --verbose || {
+          echo "❌ avactl secrets copy failed. Trying alternative secret names..."
+          # Try with different secret names that might exist
+          avactl secrets copy --cluster-id $GT_AVA_CLUSTER_ID --environment $GT_AVA_ENVIRONMENT --namespace security-etl-data-ingestion --secret-name dast --team $GT_AVA_TEAM --verbose || {
+            echo "❌ Both secret copy attempts failed. Please check:"
+            echo "1. GitLab project is in the correct namespace/group"
+            echo "2. Vault JWT auth is configured for this project path"
+            echo "3. Secret names exist in the target namespace"
+            echo "4. Consider setting USE_VAULT=false and using environment variables"
+            exit 1
+          }
+        }
         python transform_tenable_data.py
       else
         echo "🔧 Using environment variables for credentials"
