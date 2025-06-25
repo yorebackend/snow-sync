@@ -38,7 +38,12 @@ class VaultSecretManager:
             auth_method: Authentication method (jwt, token, userpass, approle)
             environment: Environment (dev, prod)
         """
-        self.vault_url = vault_url or os.getenv('VAULT_ADDR', 'https://secrets.delta.prd.us-west-2.aws.domain.com')
+        self.vault_url = vault_url or os.getenv('VAULT_ADDR', 'https://vault.your-company.com')
+        # Alternative common Vault URLs to try:
+        # - https://vault.internal.company.com
+        # - https://secrets.company.com  
+        # - https://vault.aws.company.com
+        # Contact your platform/DevOps team for the correct Vault URL
         self.auth_method = auth_method
         self.environment = environment
         self.client = None

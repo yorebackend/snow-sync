@@ -1,3 +1,16 @@
+# QUICK FIX: To bypass Vault issues entirely, set USE_VAULT=false and configure these variables in GitLab CI/CD:
+# Variables to set in GitLab CI/CD Settings -> Variables:
+# - TENABLE_ACCESS_KEY: Your Tenable access key
+# - TENABLE_SECRET_KEY: Your Tenable secret key  
+# - SNOWFLAKE_ACCOUNT: Your Snowflake account
+# - SNOWFLAKE_USER: Your Snowflake user
+# - SNOWFLAKE_PASSWORD: Your Snowflake password
+# - SNOWFLAKE_WAREHOUSE: Your Snowflake warehouse
+# - SNOWFLAKE_DATABASE: Your Snowflake database
+# - SNOWFLAKE_SCHEMA: Your Snowflake schema
+# - SNOWFLAKE_ROLE: Your Snowflake role
+# - USE_VAULT: Set to "false" to bypass vault entirely
+
 stages:
   - export
   - ingest
@@ -123,7 +136,7 @@ ingest_to_snowflake:
 transform_snowflake_data:
   <<: *scheduled_job
   stage: transform
-  image: hashicorp/vault:latest
+  image: python:${PYTHON_VERSION}-slim
   needs:
     - ingest_to_snowflake
   tags:
@@ -131,18 +144,23 @@ transform_snowflake_data:
     - prd
     - us-west-2
   before_script:
-    - apk add --no-cache python3 py3-pip jq gcc g++ musl-dev python3-dev libffi-dev openssl-dev
-    - pip3 install --upgrade pip --break-system-packages
-    - pip3 install -r automation/scripts/requirements.txt --break-system-packages
+    - apt-get update && apt-get install -y curl jq gcc g++ build-essential python3-dev libffi-dev libssl-dev
+    - pip install --upgrade pip
+    - pip install -r automation/scripts/requirements.txt
   script:
     - echo "🔄 Starting data transformation..."
     - cd automation/scripts
     - |
       if [ "$USE_VAULT" = "true" ]; then
-        echo "🗝️ Using enterprise Vault for secret management"
-        export VAULT_ADDR="https://secrets.delta.prd.us-west-2.aws.domain.com"
-        export VAULT_TOKEN=$(vault write auth/jwt/login role=appsec_lower jwt="$CI_JOB_JWT_V2" -format=json | jq -r .auth.client_token)
-        python vault_config.py --action inject --environment ${CI_ENVIRONMENT_NAME:-dev}
+        echo "🗝️ Using avactl for secret management"
+        # Install avactl if not available
+        if ! command -v avactl &> /dev/null; then
+          echo "Installing avactl..."
+          curl -L https://artifacts.platform.avalara.io/artifactory/phoenix-generic-local/avactl/amd64/linux/avactl -o /usr/local/bin/avactl
+          chmod +x /usr/local/bin/avactl
+        fi
+        # Copy secrets using avactl (similar to working pipeline)
+        avactl secrets copy --cluster-id gamma --environment dev --namespace security-etl-data-ingestion --secret-name tenable --team appsec
         python transform_tenable_data.py
       else
         echo "🔧 Using environment variables for credentials"
@@ -160,7 +178,7 @@ transform_snowflake_data:
 cleanup_old_data:
   <<: *scheduled_job
   stage: cleanup
-  image: hashicorp/vault:latest
+  image: python:${PYTHON_VERSION}-slim
   needs:
     - transform_snowflake_data
   tags:
@@ -168,18 +186,23 @@ cleanup_old_data:
     - prd
     - us-west-2
   before_script:
-    - apk add --no-cache python3 py3-pip jq gcc g++ musl-dev python3-dev libffi-dev openssl-dev
-    - pip3 install --upgrade pip --break-system-packages
-    - pip3 install -r automation/scripts/requirements.txt --break-system-packages
+    - apt-get update && apt-get install -y curl jq gcc g++ build-essential python3-dev libffi-dev libssl-dev
+    - pip install --upgrade pip
+    - pip install -r automation/scripts/requirements.txt
   script:
     - echo "🧹 Cleaning up old data..."
     - cd automation/scripts
     - |
       if [ "$USE_VAULT" = "true" ]; then
-        echo "🗝️ Using enterprise Vault for secret management"
-        export VAULT_ADDR="https://secrets.delta.prd.us-west-2.aws.domain.com"
-        export VAULT_TOKEN=$(vault write auth/jwt/login role=appsec_lower jwt="$CI_JOB_JWT_V2" -format=json | jq -r .auth.client_token)
-        python vault_config.py --action inject --environment ${CI_ENVIRONMENT_NAME:-dev}
+        echo "🗝️ Using avactl for secret management"
+        # Install avactl if not available
+        if ! command -v avactl &> /dev/null; then
+          echo "Installing avactl..."
+          curl -L https://artifacts.platform.avalara.io/artifactory/phoenix-generic-local/avactl/amd64/linux/avactl -o /usr/local/bin/avactl
+          chmod +x /usr/local/bin/avactl
+        fi
+        # Copy secrets using avactl (similar to working pipeline)
+        avactl secrets copy --cluster-id gamma --environment dev --namespace security-etl-data-ingestion --secret-name tenable --team appsec
         python cleanup_old_data.py
       else
         echo "🔧 Using environment variables for credentials"
@@ -216,24 +239,29 @@ prod_pipeline:
 # Health check job (can be run manually or scheduled)
 health_check:
   stage: transform
-  image: hashicorp/vault:latest
+  image: python:${PYTHON_VERSION}-slim
   tags:
     - aws
     - prd
     - us-west-2
   before_script:
-    - apk add --no-cache python3 py3-pip jq gcc g++ musl-dev python3-dev libffi-dev openssl-dev
-    - pip3 install --upgrade pip --break-system-packages
-    - pip3 install -r automation/scripts/requirements.txt --break-system-packages
+    - apt-get update && apt-get install -y curl jq gcc g++ build-essential python3-dev libffi-dev libssl-dev
+    - pip install --upgrade pip
+    - pip install -r automation/scripts/requirements.txt
   script:
     - echo "🔍 Checking pipeline health..."
     - cd automation/scripts
     - |
       if [ "$USE_VAULT" = "true" ]; then
-        echo "🗝️ Using enterprise Vault for secret management"
-        export VAULT_ADDR="https://secrets.delta.prd.us-west-2.aws.domain.com"
-        export VAULT_TOKEN=$(vault write auth/jwt/login role=appsec_lower jwt="$CI_JOB_JWT_V2" -format=json | jq -r .auth.client_token)
-        python vault_config.py --action inject --environment ${CI_ENVIRONMENT_NAME:-dev}
+        echo "🗝️ Using avactl for secret management"
+        # Install avactl if not available
+        if ! command -v avactl &> /dev/null; then
+          echo "Installing avactl..."
+          curl -L https://artifacts.platform.avalara.io/artifactory/phoenix-generic-local/avactl/amd64/linux/avactl -o /usr/local/bin/avactl
+          chmod +x /usr/local/bin/avactl
+        fi
+        # Copy secrets using avactl (similar to working pipeline)
+        avactl secrets copy --cluster-id gamma --environment dev --namespace security-etl-data-ingestion --secret-name tenable --team appsec
         python check_pipeline_status.py
       else
         echo "🔧 Using environment variables for credentials"
