@@ -1,22 +1,3 @@
-# Include avactl templates (like the working team)
-include:
-  - project: cip/tools/avactl/avactl
-    ref: main
-    file: gitlab-templates/avactl/avactl.yaml
-
-# QUICK FIX: To bypass Vault issues entirely, set USE_VAULT=false and configure these variables in GitLab CI/CD:
-# Variables to set in GitLab CI/CD Settings -> Variables:
-# - TENABLE_ACCESS_KEY: Your Tenable access key
-# - TENABLE_SECRET_KEY: Your Tenable secret key  
-# - SNOWFLAKE_ACCOUNT: Your Snowflake account
-# - SNOWFLAKE_USER: Your Snowflake user
-# - SNOWFLAKE_PASSWORD: Your Snowflake password
-# - SNOWFLAKE_WAREHOUSE: Your Snowflake warehouse
-# - SNOWFLAKE_DATABASE: Your Snowflake database
-# - SNOWFLAKE_SCHEMA: Your Snowflake schema
-# - SNOWFLAKE_ROLE: Your Snowflake role
-# - USE_VAULT: Set to "false" to bypass vault entirely
-
 stages:
   - export
   - ingest
@@ -27,12 +8,6 @@ variables:
   AWS_REGION: us-west-2
   GO_VERSION: "1.21"
   PYTHON_VERSION: "3.11"
-  # avactl configuration (like the working team)
-  GT_AVA_CLUSTER_ID: gamma
-  GT_AVA_ENVIRONMENT: dev
-  GT_AVA_TEAM: appsec
-  # AWS configuration for avactl authentication
-  GT_AWS_ASSUME_ROLE_NAME: cip-appsec-aws-qa-us-west-2-gamma
 
 # Daily scheduled pipeline (runs at 2 AM UTC)
 .scheduled_job_template: &scheduled_job
@@ -86,17 +61,21 @@ ingest_to_snowflake:
     - export_tenable_data
   before_script:
     - apt-get update && apt-get install -y curl
-    - pip install --upgrade pip --break-system-packages
-    - pip install snowflake-cli-labs[pandas,secure-local-storage] --break-system-packages
+    - pip install --upgrade pip
+    - pip install snowflake-cli-labs[pandas,secure-local-storage]
   script:
     - echo "❄️ Starting Snowflake ingestion..."
     - cd tenable-go
     - |
-      # Configure Snowflake connection
+      # Create private key file for JWT authentication
+      echo "${SNOWFLAKE_PRIVATE_KEY}" > /tmp/snowflake_private_key.p8
+      # Configure Snowflake connection with JWT authentication
       snow --config-file /tmp/snow_config.toml connection add tenable_conn \
         --account "${SNOWFLAKE_ACCOUNT}" \
         --user "${SNOWFLAKE_USER}" \
-        --password "${SNOWFLAKE_PASSWORD}" \
+        --authenticator "${SNOWFLAKE_AUTHENTICATOR}" \
+        --private-key-path "/tmp/snowflake_private_key.p8" \
+        --private-key-passphrase "${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE}" \
         --warehouse "${SNOWFLAKE_WAREHOUSE}" \
         --database "${SNOWFLAKE_DATABASE}" \
         --schema "${SNOWFLAKE_SCHEMA}" \
@@ -136,6 +115,8 @@ ingest_to_snowflake:
           fi
         fi
       done
+    # Clean up temporary private key file for security
+    - rm -f /tmp/snowflake_private_key.p8
     - echo "✅ Snowflake ingestion completed"
   environment:
     name: $CI_COMMIT_REF_NAME
@@ -156,60 +137,14 @@ transform_snowflake_data:
     - prd
     - us-west-2
   before_script:
-    - apt-get update && apt-get install -y curl jq gcc g++ build-essential python3-dev libffi-dev libssl-dev
+    - apt-get update && apt-get install -y curl gcc g++ build-essential python3-dev libffi-dev libssl-dev
     - pip install --upgrade pip
     - pip install -r automation/scripts/requirements.txt
-    # Setup avactl if using Vault (using proper API like avactl-install.ps1)
-    - |
-      if [ "$USE_VAULT" = "true" ]; then
-        echo "🗝️ Setting up avactl for secret management"
-        # Get the actual download URL from the API (like the PowerShell script does)
-        AVACTL_API_URL="https://artifacts.platform.avalara.io/artifactory/api/storage/phoenix-generic-local/avactl/amd64/linux/?lastModified"
-        echo "Getting avactl download URL from API..."
-        AVACTL_METADATA_URL=$(curl -s "$AVACTL_API_URL" | jq -r '.uri')
-        AVACTL_DOWNLOAD_URL=$(curl -s "$AVACTL_METADATA_URL" | jq -r '.downloadUri')
-        echo "Downloading avactl from: $AVACTL_DOWNLOAD_URL"
-        # Download to temporary location and extract (it's a tar.gz file)
-        curl -L "$AVACTL_DOWNLOAD_URL" -o /tmp/avactl.tar.gz
-        echo "Extracting avactl archive..."
-        tar -xzf /tmp/avactl.tar.gz -C /tmp/
-        # Find the avactl binary in the extracted files and copy it
-        find /tmp -name "avactl" -type f -exec cp {} /usr/local/bin/avactl \;
-        chmod +x /usr/local/bin/avactl
-        # Clean up
-        rm -f /tmp/avactl.tar.gz
-        echo "avactl installed successfully"
-        /usr/local/bin/avactl --version || echo "avactl version check failed, but continuing..."
-      fi
   script:
     - echo "🔄 Starting data transformation..."
     - cd automation/scripts
-    - |
-      if [ "$USE_VAULT" = "true" ]; then
-        echo "🗝️ Using avactl for secret management"
-        # Debug: Show GitLab project info for JWT troubleshooting
-        echo "GitLab Project: $CI_PROJECT_PATH"
-        echo "GitLab Namespace: $CI_PROJECT_NAMESPACE"
-        echo "GitLab Group: $CI_PROJECT_ROOT_NAMESPACE"
-        # Try copying secrets with debugging
-        echo "Attempting to copy secrets..."
-        avactl secrets copy --cluster-id $GT_AVA_CLUSTER_ID --environment $GT_AVA_ENVIRONMENT --namespace security-etl-data-ingestion --secret-name tenable --team $GT_AVA_TEAM --verbose || {
-          echo "❌ avactl secrets copy failed. Trying alternative secret names..."
-          # Try with different secret names that might exist
-          avactl secrets copy --cluster-id $GT_AVA_CLUSTER_ID --environment $GT_AVA_ENVIRONMENT --namespace security-etl-data-ingestion --secret-name dast --team $GT_AVA_TEAM --verbose || {
-            echo "❌ Both secret copy attempts failed. Please check:"
-            echo "1. GitLab project is in the correct namespace/group"
-            echo "2. Vault JWT auth is configured for this project path"
-            echo "3. Secret names exist in the target namespace"
-            echo "4. Consider setting USE_VAULT=false and using environment variables"
-            exit 1
-          }
-        }
-        python transform_tenable_data.py
-      else
-        echo "🔧 Using environment variables for credentials"
-        python transform_tenable_data.py
-      fi
+    - echo "🔧 Using environment variables for credentials"
+    - python transform_tenable_data.py
     - echo "✅ Data transformation completed"
   environment:
     name: $CI_COMMIT_REF_NAME
@@ -230,44 +165,14 @@ cleanup_old_data:
     - prd
     - us-west-2
   before_script:
-    - apt-get update && apt-get install -y curl jq gcc g++ build-essential python3-dev libffi-dev libssl-dev
+    - apt-get update && apt-get install -y curl gcc g++ build-essential python3-dev libffi-dev libssl-dev
     - pip install --upgrade pip
     - pip install -r automation/scripts/requirements.txt
-    # Setup avactl if using Vault (using proper API like avactl-install.ps1)
-    - |
-      if [ "$USE_VAULT" = "true" ]; then
-        echo "🗝️ Setting up avactl for secret management"
-        # Get the actual download URL from the API (like the PowerShell script does)
-        AVACTL_API_URL="https://artifacts.platform.avalara.io/artifactory/api/storage/phoenix-generic-local/avactl/amd64/linux/?lastModified"
-        echo "Getting avactl download URL from API..."
-        AVACTL_METADATA_URL=$(curl -s "$AVACTL_API_URL" | jq -r '.uri')
-        AVACTL_DOWNLOAD_URL=$(curl -s "$AVACTL_METADATA_URL" | jq -r '.downloadUri')
-        echo "Downloading avactl from: $AVACTL_DOWNLOAD_URL"
-        # Download to temporary location and extract (it's a tar.gz file)
-        curl -L "$AVACTL_DOWNLOAD_URL" -o /tmp/avactl.tar.gz
-        echo "Extracting avactl archive..."
-        tar -xzf /tmp/avactl.tar.gz -C /tmp/
-        # Find the avactl binary in the extracted files and copy it
-        find /tmp -name "avactl" -type f -exec cp {} /usr/local/bin/avactl \;
-        chmod +x /usr/local/bin/avactl
-        # Clean up
-        rm -f /tmp/avactl.tar.gz
-        echo "avactl installed successfully"
-        /usr/local/bin/avactl --version || echo "avactl version check failed, but continuing..."
-      fi
   script:
     - echo "🧹 Cleaning up old data..."
     - cd automation/scripts
-    - |
-      if [ "$USE_VAULT" = "true" ]; then
-        echo "🗝️ Using avactl for secret management"
-        # avactl should already be installed from before_script, just copy secrets
-        avactl secrets copy --cluster-id gamma --environment dev --namespace security-etl-data-ingestion --secret-name tenable --team appsec
-        python cleanup_old_data.py
-      else
-        echo "🔧 Using environment variables for credentials"
-        python cleanup_old_data.py
-      fi
+    - echo "🔧 Using environment variables for credentials"
+    - python cleanup_old_data.py
     - echo "✅ Cleanup completed" 
   environment:
     name: $CI_COMMIT_REF_NAME
@@ -305,44 +210,14 @@ health_check:
     - prd
     - us-west-2
   before_script:
-    - apt-get update && apt-get install -y curl jq gcc g++ build-essential python3-dev libffi-dev libssl-dev
+    - apt-get update && apt-get install -y curl gcc g++ build-essential python3-dev libffi-dev libssl-dev
     - pip install --upgrade pip
     - pip install -r automation/scripts/requirements.txt
-    # Setup avactl if using Vault (using proper API like avactl-install.ps1)
-    - |
-      if [ "$USE_VAULT" = "true" ]; then
-        echo "🗝️ Setting up avactl for secret management"
-        # Get the actual download URL from the API (like the PowerShell script does)
-        AVACTL_API_URL="https://artifacts.platform.avalara.io/artifactory/api/storage/phoenix-generic-local/avactl/amd64/linux/?lastModified"
-        echo "Getting avactl download URL from API..."
-        AVACTL_METADATA_URL=$(curl -s "$AVACTL_API_URL" | jq -r '.uri')
-        AVACTL_DOWNLOAD_URL=$(curl -s "$AVACTL_METADATA_URL" | jq -r '.downloadUri')
-        echo "Downloading avactl from: $AVACTL_DOWNLOAD_URL"
-        # Download to temporary location and extract (it's a tar.gz file)
-        curl -L "$AVACTL_DOWNLOAD_URL" -o /tmp/avactl.tar.gz
-        echo "Extracting avactl archive..."
-        tar -xzf /tmp/avactl.tar.gz -C /tmp/
-        # Find the avactl binary in the extracted files and copy it
-        find /tmp -name "avactl" -type f -exec cp {} /usr/local/bin/avactl \;
-        chmod +x /usr/local/bin/avactl
-        # Clean up
-        rm -f /tmp/avactl.tar.gz
-        echo "avactl installed successfully"
-        /usr/local/bin/avactl --version || echo "avactl version check failed, but continuing..."
-      fi
   script:
     - echo "🔍 Checking pipeline health..."
     - cd automation/scripts
-    - |
-      if [ "$USE_VAULT" = "true" ]; then
-        echo "🗝️ Using avactl for secret management"
-        # avactl should already be installed from before_script, just copy secrets
-        avactl secrets copy --cluster-id gamma --environment dev --namespace security-etl-data-ingestion --secret-name tenable --team appsec
-        python check_pipeline_status.py
-      else
-        echo "🔧 Using environment variables for credentials"
-        python check_pipeline_status.py
-      fi
+    - echo "🔧 Using environment variables for credentials"
+    - python check_pipeline_status.py
     - echo "✅ Health check completed"
   rules:
     - if: $CI_PIPELINE_SOURCE == "web" && $RUN_HEALTH_CHECK == "true"
