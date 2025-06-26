@@ -11,7 +11,6 @@ test_snowflake_connection:
   variables:
     SNOWFLAKE_ACCOUNT: $SNOWFLAKE_ACCOUNT
     SNOWFLAKE_USER: $SNOWFLAKE_USER
-    SNOWFLAKE_AUTHENTICATOR: $SNOWFLAKE_AUTHENTICATOR
     SNOWFLAKE_PRIVATE_KEY: $SNOWFLAKE_PRIVATE_KEY
     SNOWFLAKE_WAREHOUSE: $SNOWFLAKE_WAREHOUSE
     SNOWFLAKE_DATABASE: $SNOWFLAKE_DATABASE
@@ -21,25 +20,23 @@ test_snowflake_connection:
     - apt-get update && apt-get install -y curl
     - pip install --upgrade pip
     - pip install snowflake-cli-labs
-    # Save private key to file
+    # Save the PEM key
     - echo "$SNOWFLAKE_PRIVATE_KEY" > /tmp/snowflake_key.p8
   script:
-    - echo "🔍 Checking Snowflake environment variables:"
-    - echo "SNOWFLAKE_ACCOUNT=${SNOWFLAKE_ACCOUNT}"
-    - echo "SNOWFLAKE_USER=${SNOWFLAKE_USER}"
-    - echo "SNOWFLAKE_AUTHENTICATOR=${SNOWFLAKE_AUTHENTICATOR}"
-    - echo "SNOWFLAKE_WAREHOUSE=${SNOWFLAKE_WAREHOUSE}"
-    - echo "SNOWFLAKE_DATABASE=${SNOWFLAKE_DATABASE}"
-    - echo "SNOWFLAKE_SCHEMA=${SNOWFLAKE_SCHEMA}"
-    - echo "SNOWFLAKE_ROLE=${SNOWFLAKE_ROLE}"
-    - echo "🔑 SNOWFLAKE_PRIVATE_KEY preview:"
+    - echo "🔍 Env vars:"
+    - echo "SNOWFLAKE_ACCOUNT=$SNOWFLAKE_ACCOUNT"
+    - echo "SNOWFLAKE_USER=$SNOWFLAKE_USER"
+    - echo "SNOWFLAKE_WAREHOUSE=$SNOWFLAKE_WAREHOUSE"
+    - echo "SNOWFLAKE_DATABASE=$SNOWFLAKE_DATABASE"
+    - echo "SNOWFLAKE_SCHEMA=$SNOWFLAKE_SCHEMA"
+    - echo "SNOWFLAKE_ROLE=$SNOWFLAKE_ROLE"
     - echo "$SNOWFLAKE_PRIVATE_KEY" | head -n 3
-    - echo "🔐 Adding connection..."
+    - echo "🔐 Adding JWT-based Snowflake connection..."
     - |
       snow connection add --connection-name test_conn \
         --account "$SNOWFLAKE_ACCOUNT" \
         --user "$SNOWFLAKE_USER" \
-        --authenticator "$SNOWFLAKE_AUTHENTICATOR" \
+        --authenticator "jwt" \
         --private-key-path "/tmp/snowflake_key.p8" \
         --warehouse "$SNOWFLAKE_WAREHOUSE" \
         --database "$SNOWFLAKE_DATABASE" \
@@ -47,6 +44,6 @@ test_snowflake_connection:
         --role "$SNOWFLAKE_ROLE"
     - echo "🔎 Running test query..."
     - snow sql -c test_conn -q "SELECT CURRENT_USER();"
-    - echo "✅ Snowflake connection test complete!"
+    - echo "✅ Connection test succeeded!"
   environment:
     name: snowflake-connection-test
