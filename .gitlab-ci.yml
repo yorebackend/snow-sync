@@ -9,24 +9,24 @@ test_snowflake_connection:
     - prd
     - us-west-2
   variables:
-    SNOWFLAKE_AUTHENTICATOR: jwt  # Ensure lowercase for CLI
+    SNOWFLAKE_AUTHENTICATOR: jwt  # Must be lowercase for CLI
   before_script:
     - apt-get update && apt-get install -y curl openssl
     - pip install --upgrade pip
     - pip install snowflake-cli-labs
-    # 🔐 Decrypt encrypted private key from file variable
+    # 🔐 Decrypt the private key from GitLab file variable
     - echo "🔐 Decrypting private key using openssl..."
     - openssl pkcs8 \
         -in "$SNOWFLAKE_PRIVATE_KEY_FILE" \
         -out /tmp/decrypted_key.p8 \
         -nocrypt \
         -passin pass:"$SNOWFLAKE_PRIVATE_KEY_PASSPHRASE"
-    - echo "✅ Decryption complete. Checking first line of PEM:"
+    - echo "✅ Decryption complete. Verifying file..."
     - head -n 1 /tmp/decrypted_key.p8
+    - wc -c /tmp/decrypted_key.p8
   script:
     - echo "🔧 Setting up Snowflake connection with JWT..."
-    - |
-      snow connection add --connection-name test_conn \
+    - snow connection add --connection-name test_conn \
         --account "$SNOWFLAKE_ACCOUNT" \
         --user "$SNOWFLAKE_USER" \
         --authenticator "$SNOWFLAKE_AUTHENTICATOR" \
@@ -35,7 +35,7 @@ test_snowflake_connection:
         --warehouse "$SNOWFLAKE_WAREHOUSE" \
         --database "$SNOWFLAKE_DATABASE" \
         --schema "$SNOWFLAKE_SCHEMA"
-    - echo "🔍 Running test query: SELECT CURRENT_USER();"
+    - echo "🔍 Running test query..."
     - snow sql -c test_conn -q "SELECT CURRENT_USER();"
     - echo "✅ Snowflake connection test succeeded!"
   environment:
