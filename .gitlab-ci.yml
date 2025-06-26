@@ -21,7 +21,7 @@ test_snowflake_connection:
     - apt-get update && apt-get install -y curl
     - pip install --upgrade pip
     - pip install snowflake-cli-labs
-    # Save the multi-line PEM private key to a file
+    # Save private key to file
     - echo "$SNOWFLAKE_PRIVATE_KEY" > /tmp/snowflake_key.p8
   script:
     - echo "🔍 Checking Snowflake environment variables:"
@@ -36,7 +36,7 @@ test_snowflake_connection:
     - echo "$SNOWFLAKE_PRIVATE_KEY" | head -n 3
     - echo "🔐 Adding connection..."
     - |
-      snow connection add test_conn \
+      snow connection add --connection-name test_conn \
         --account "$SNOWFLAKE_ACCOUNT" \
         --user "$SNOWFLAKE_USER" \
         --authenticator "$SNOWFLAKE_AUTHENTICATOR" \
@@ -48,3 +48,5 @@ test_snowflake_connection:
     - echo "🔎 Running test query..."
     - snow sql -c test_conn -q "SELECT CURRENT_USER();"
     - echo "✅ Snowflake connection test complete!"
+  environment:
+    name: snowflake-connection-test
