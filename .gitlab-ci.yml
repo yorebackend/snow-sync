@@ -30,7 +30,7 @@ export_tenable_data:
     - go mod tidy
   script:
     - echo "🔄 Starting Tenable data export..."
-    - echo "Using Access Key ${TENABLE_ACCESS_KEY:0:8}..." 
+    - 'echo "Using Access Key ${TENABLE_ACCESS_KEY:0:8}..."' 
     - |
       cat > .env << EOF
       TENABLE_ACCESS_KEY=${TENABLE_ACCESS_KEY}
@@ -256,19 +256,18 @@ health_check:
     - echo "🔍 Checking pipeline health..."
     - cd automation/scripts
     - echo "🔧 Using environment variables for credentials"
-    - echo "🐛 Debug - Checking available Snowflake environment variables:"
-    - echo "SNOWFLAKE_ACCOUNT=${SNOWFLAKE_ACCOUNT:-'NOT_SET'}"
-    - echo "SNOWFLAKE_USER=${SNOWFLAKE_USER:-'NOT_SET'}"
-    - echo "SNOWFLAKE_AUTHENTICATOR=${SNOWFLAKE_AUTHENTICATOR:-'NOT_SET'}"
-    - echo "SNOWFLAKE_WAREHOUSE=${SNOWFLAKE_WAREHOUSE:-'NOT_SET'}"
-    - echo "SNOWFLAKE_DATABASE=${SNOWFLAKE_DATABASE:-'NOT_SET'}"
-    - echo "SNOWFLAKE_SCHEMA=${SNOWFLAKE_SCHEMA:-'NOT_SET'}"
-    - echo "SNOWFLAKE_ROLE=${SNOWFLAKE_ROLE:-'NOT_SET'}"
-    - echo "SNOWFLAKE_PRIVATE_KEY length=${#SNOWFLAKE_PRIVATE_KEY} chars"
-    - echo "SNOWFLAKE_PRIVATE_KEY content (first 50 chars): ${SNOWFLAKE_PRIVATE_KEY:0:50}..."
-    - echo "🐛 Debug - Checking Tenable environment variables:"
-    - echo "TENABLE_ACCESS_KEY=${TENABLE_ACCESS_KEY:-'NOT_SET'}"
-    - echo "TENABLE_SECRET_KEY length=${#TENABLE_SECRET_KEY} chars"
+    - echo "🐛 Debug - Checking available environment variables:"
+    - |
+      echo "SNOWFLAKE_ACCOUNT=${SNOWFLAKE_ACCOUNT:-NOT_SET}"
+      echo "SNOWFLAKE_USER=${SNOWFLAKE_USER:-NOT_SET}"
+      echo "SNOWFLAKE_AUTHENTICATOR=${SNOWFLAKE_AUTHENTICATOR:-NOT_SET}"
+      echo "SNOWFLAKE_WAREHOUSE=${SNOWFLAKE_WAREHOUSE:-NOT_SET}"
+      echo "SNOWFLAKE_DATABASE=${SNOWFLAKE_DATABASE:-NOT_SET}"
+      echo "SNOWFLAKE_SCHEMA=${SNOWFLAKE_SCHEMA:-NOT_SET}"
+      echo "SNOWFLAKE_ROLE=${SNOWFLAKE_ROLE:-NOT_SET}"
+      echo "SNOWFLAKE_PRIVATE_KEY length=${#SNOWFLAKE_PRIVATE_KEY} chars"
+      echo "TENABLE_ACCESS_KEY=${TENABLE_ACCESS_KEY:-NOT_SET}"
+      echo "TENABLE_SECRET_KEY length=${#TENABLE_SECRET_KEY} chars"
     - python check_pipeline_status.py
     - echo "✅ Health check completed"
   rules:
