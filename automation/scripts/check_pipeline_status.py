@@ -67,26 +67,58 @@ class PipelineStatusChecker:
             'role': role
         }
         
-        # Handle private key for JWT authentication
+        # Handle private key for JWT authentication  
         if private_key:
             import tempfile
             import base64
             
-            logger.debug(f"Private key length: {len(private_key)} chars")
-            logger.debug(f"Private key starts with: {private_key[:50]}...")
+            logger.info(f"🔑 Private key provided: {len(private_key)} chars")
+            logger.info(f"🔑 First 50 chars: {private_key[:50]}...")
+            logger.info(f"🔑 Last 50 chars: ...{private_key[-50:]}")
+            
+            # Check if this looks like a valid private key
+            if len(private_key) < 100:
+                logger.error(f"❌ CRITICAL: Private key is too short ({len(private_key)} chars)")
+                logger.error("❌ A valid RSA private key should be 1600+ characters")
+                logger.error("❌ Current key content preview:")
+                logger.error(f"❌ '{private_key}'")
+                logger.error("❌ Please check your SNOWFLAKE_PRIVATE_KEY variable in GitLab:")
+                logger.error("❌ 1. Go to Project Settings > CI/CD > Variables")
+                logger.error("❌ 2. Check SNOWFLAKE_PRIVATE_KEY value")
+                logger.error("❌ 3. Should start with -----BEGIN PRIVATE KEY-----")
+                raise ValueError("Private key appears to be invalid or truncated")
             
             # Handle different private key formats
             processed_key = private_key
             
+            # Handle escaped newlines (\\n -> actual newlines)
+            if '\\n' in processed_key:
+                processed_key = processed_key.replace('\\n', '\n')
+                logger.info("🔧 Converted \\n to actual newlines")
+            
             # If it's base64 encoded, decode it
             if not processed_key.startswith('-----BEGIN'):
                 try:
-                    processed_key = base64.b64decode(private_key).decode('utf-8')
-                    logger.debug("Decoded base64 private key")
-                except:
-                    logger.debug("Private key is not base64 encoded")
+                    # Try base64 decoding
+                    decoded = base64.b64decode(private_key).decode('utf-8')
+                    if decoded.startswith('-----BEGIN'):
+                        processed_key = decoded
+                        logger.info("🔧 Successfully decoded base64 private key")
+                    else:
+                        logger.warning("⚠️ Base64 decode didn't produce valid PEM format")
+                except Exception as e:
+                    logger.debug(f"Private key is not base64 encoded: {e}")
+                    logger.info("🔧 Assuming private key is in plain text format")
             
-
+            # Final validation
+            if not processed_key.startswith('-----BEGIN'):
+                logger.error("❌ Private key doesn't start with -----BEGIN")
+                logger.error("❌ Expected format: -----BEGIN PRIVATE KEY----- or -----BEGIN RSA PRIVATE KEY-----")
+                logger.error(f"❌ Current format starts with: {processed_key[:100]}...")
+                raise ValueError("Private key must be in PEM format starting with -----BEGIN")
+            
+            logger.info(f"🔧 Final processed key length: {len(processed_key)} chars")
+            logger.info("✅ Private key format validation passed")
             
             # Create temporary file for private key
             key_fd, key_path = tempfile.mkstemp(suffix='.p8', text=True)
@@ -97,13 +129,7 @@ class PipelineStatusChecker:
             if private_key_passphrase:
                 self.config['private_key_file_pwd'] = private_key_passphrase
         else:
-            # Fall back to password auth if no private key provided
-            password = os.getenv('SNOWFLAKE_PASSWORD')
-            if password:
-                self.config['password'] = password
-                self.config['authenticator'] = 'snowflake'
-            else:
-                raise ValueError("❌ Either SNOWFLAKE_PRIVATE_KEY or SNOWFLAKE_PASSWORD must be provided")
+            raise ValueError("❌ SNOWFLAKE_PRIVATE_KEY must be provided for JWT authentication")
         
         self.connection = None
     
