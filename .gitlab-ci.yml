@@ -20,6 +20,10 @@ export_tenable_data:
   <<: *scheduled_job
   stage: export
   image: golang:${GO_VERSION}-alpine
+  # Explicitly inherit Tenable variables
+  variables:
+    TENABLE_ACCESS_KEY: $TENABLE_ACCESS_KEY
+    TENABLE_SECRET_KEY: $TENABLE_SECRET_KEY
   before_script:
     - apk update && apk add --no-cache git ca-certificates tzdata
     - cd tenable-go
@@ -59,6 +63,17 @@ ingest_to_snowflake:
   image: python:${PYTHON_VERSION}-slim
   needs: 
     - export_tenable_data
+  # Explicitly inherit Snowflake variables
+  variables:
+    SNOWFLAKE_ACCOUNT: $SNOWFLAKE_ACCOUNT
+    SNOWFLAKE_USER: $SNOWFLAKE_USER
+    SNOWFLAKE_AUTHENTICATOR: $SNOWFLAKE_AUTHENTICATOR
+    SNOWFLAKE_PRIVATE_KEY: $SNOWFLAKE_PRIVATE_KEY
+    SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: $SNOWFLAKE_PRIVATE_KEY_PASSPHRASE
+    SNOWFLAKE_WAREHOUSE: $SNOWFLAKE_WAREHOUSE
+    SNOWFLAKE_DATABASE: $SNOWFLAKE_DATABASE
+    SNOWFLAKE_SCHEMA: $SNOWFLAKE_SCHEMA
+    SNOWFLAKE_ROLE: $SNOWFLAKE_ROLE
   before_script:
     - apt-get update && apt-get install -y curl
     - pip install --upgrade pip
@@ -136,6 +151,17 @@ transform_snowflake_data:
     - aws
     - prd
     - us-west-2
+  # Explicitly inherit Snowflake variables
+  variables:
+    SNOWFLAKE_ACCOUNT: $SNOWFLAKE_ACCOUNT
+    SNOWFLAKE_USER: $SNOWFLAKE_USER
+    SNOWFLAKE_AUTHENTICATOR: $SNOWFLAKE_AUTHENTICATOR
+    SNOWFLAKE_PRIVATE_KEY: $SNOWFLAKE_PRIVATE_KEY
+    SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: $SNOWFLAKE_PRIVATE_KEY_PASSPHRASE
+    SNOWFLAKE_WAREHOUSE: $SNOWFLAKE_WAREHOUSE
+    SNOWFLAKE_DATABASE: $SNOWFLAKE_DATABASE
+    SNOWFLAKE_SCHEMA: $SNOWFLAKE_SCHEMA
+    SNOWFLAKE_ROLE: $SNOWFLAKE_ROLE
   before_script:
     - apt-get update && apt-get install -y curl gcc g++ build-essential python3-dev libffi-dev libssl-dev
     - pip install --upgrade pip
@@ -209,6 +235,19 @@ health_check:
     - aws
     - prd
     - us-west-2
+  # Explicitly inherit all project variables
+  variables:
+    SNOWFLAKE_ACCOUNT: $SNOWFLAKE_ACCOUNT
+    SNOWFLAKE_USER: $SNOWFLAKE_USER
+    SNOWFLAKE_AUTHENTICATOR: $SNOWFLAKE_AUTHENTICATOR
+    SNOWFLAKE_PRIVATE_KEY: $SNOWFLAKE_PRIVATE_KEY
+    SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: $SNOWFLAKE_PRIVATE_KEY_PASSPHRASE
+    SNOWFLAKE_WAREHOUSE: $SNOWFLAKE_WAREHOUSE
+    SNOWFLAKE_DATABASE: $SNOWFLAKE_DATABASE
+    SNOWFLAKE_SCHEMA: $SNOWFLAKE_SCHEMA
+    SNOWFLAKE_ROLE: $SNOWFLAKE_ROLE
+    TENABLE_ACCESS_KEY: $TENABLE_ACCESS_KEY
+    TENABLE_SECRET_KEY: $TENABLE_SECRET_KEY
   before_script:
     - apt-get update && apt-get install -y curl gcc g++ build-essential python3-dev libffi-dev libssl-dev
     - pip install --upgrade pip
