@@ -71,10 +71,30 @@ class TenableDataTransformer:
         # Handle private key for JWT authentication
         if private_key:
             import tempfile
+            import base64
+            
+            logger.debug(f"Private key length: {len(private_key)} chars")
+            
+            # Handle different private key formats
+            processed_key = private_key
+            
+            # If it's base64 encoded, decode it
+            if not processed_key.startswith('-----BEGIN'):
+                try:
+                    processed_key = base64.b64decode(private_key).decode('utf-8')
+                    logger.debug("Decoded base64 private key")
+                except:
+                    logger.debug("Private key is not base64 encoded")
+            
+            # Ensure proper PEM format
+            if not processed_key.startswith('-----BEGIN'):
+                logger.error("Private key does not start with -----BEGIN")
+                raise ValueError("Invalid private key format - must be PEM format starting with -----BEGIN")
+            
             # Create temporary file for private key
             key_fd, key_path = tempfile.mkstemp(suffix='.p8', text=True)
             with open(key_path, 'w') as key_file:
-                key_file.write(private_key)
+                key_file.write(processed_key)
             
             self.config['private_key_file'] = key_path
             if private_key_passphrase:

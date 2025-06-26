@@ -265,6 +265,7 @@ health_check:
     - echo "SNOWFLAKE_SCHEMA=${SNOWFLAKE_SCHEMA:-'NOT_SET'}"
     - echo "SNOWFLAKE_ROLE=${SNOWFLAKE_ROLE:-'NOT_SET'}"
     - echo "SNOWFLAKE_PRIVATE_KEY length=${#SNOWFLAKE_PRIVATE_KEY} chars"
+    - echo "SNOWFLAKE_PRIVATE_KEY content (first 50 chars): ${SNOWFLAKE_PRIVATE_KEY:0:50}..."
     - echo "🐛 Debug - Checking Tenable environment variables:"
     - echo "TENABLE_ACCESS_KEY=${TENABLE_ACCESS_KEY:-'NOT_SET'}"
     - echo "TENABLE_SECRET_KEY length=${#TENABLE_SECRET_KEY} chars"
