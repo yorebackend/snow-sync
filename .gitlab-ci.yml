@@ -2,7 +2,7 @@ stages:
   - export
   - ingest
   - transform
-  - cleanup
+  # - cleanup  # Disabled for now
 
 variables:
   AWS_REGION: us-west-2
@@ -153,30 +153,30 @@ transform_snowflake_data:
     when:
       - runner_system_failure
 
-# Cleanup old data files (Step 4)
-cleanup_old_data:
-  <<: *scheduled_job
-  stage: cleanup
-  image: python:${PYTHON_VERSION}-slim
-  needs:
-    - transform_snowflake_data
-  tags:
-    - aws
-    - prd
-    - us-west-2
-  before_script:
-    - apt-get update && apt-get install -y curl gcc g++ build-essential python3-dev libffi-dev libssl-dev
-    - pip install --upgrade pip
-    - pip install -r automation/scripts/requirements.txt
-  script:
-    - echo "🧹 Cleaning up old data..."
-    - cd automation/scripts
-    - echo "🔧 Using environment variables for credentials"
-    - python cleanup_old_data.py
-    - echo "✅ Cleanup completed" 
-  environment:
-    name: $CI_COMMIT_REF_NAME
-  when: always
+# Cleanup old data files (Step 4) - DISABLED FOR NOW
+# cleanup_old_data:
+#   <<: *scheduled_job
+#   stage: cleanup
+#   image: python:${PYTHON_VERSION}-slim
+#   needs:
+#     - transform_snowflake_data
+#   tags:
+#     - aws
+#     - prd
+#     - us-west-2
+#   before_script:
+#     - apt-get update && apt-get install -y curl gcc g++ build-essential python3-dev libffi-dev libssl-dev
+#     - pip install --upgrade pip
+#     - pip install -r automation/scripts/requirements.txt
+#   script:
+#     - echo "🧹 Cleaning up old data..."
+#     - cd automation/scripts
+#     - echo "🔧 Using environment variables for credentials"
+#     - python cleanup_old_data.py
+#     - echo "✅ Cleanup completed"
+#   environment:
+#     name: $CI_COMMIT_REF_NAME
+#   when: always
 
 # Development pipeline (manual trigger)
 dev_pipeline:

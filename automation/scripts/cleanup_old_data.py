@@ -37,20 +37,62 @@ class TenableDataCleaner:
             retention_days: Number of days to retain data (default: 90)
         """
         self.retention_days = retention_days
-        self.config = {
-            'account': os.getenv('SNOWFLAKE_ACCOUNT'),
-            'user': os.getenv('SNOWFLAKE_USER'),
-            'password': os.getenv('SNOWFLAKE_PASSWORD'),
-            'warehouse': os.getenv('SNOWFLAKE_WAREHOUSE'),
-            'database': os.getenv('SNOWFLAKE_DATABASE'),
-            'schema': os.getenv('SNOWFLAKE_SCHEMA'),
-            'role': os.getenv('SNOWFLAKE_ROLE')
+        
+        # Get environment variables
+        account = os.getenv('SNOWFLAKE_ACCOUNT')
+        user = os.getenv('SNOWFLAKE_USER')
+        authenticator = os.getenv('SNOWFLAKE_AUTHENTICATOR', 'SNOWFLAKE_JWT')
+        private_key = os.getenv('SNOWFLAKE_PRIVATE_KEY')
+        private_key_passphrase = os.getenv('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE')
+        warehouse = os.getenv('SNOWFLAKE_WAREHOUSE')
+        database = os.getenv('SNOWFLAKE_DATABASE')
+        schema = os.getenv('SNOWFLAKE_SCHEMA')
+        role = os.getenv('SNOWFLAKE_ROLE')
+        
+        # Validate required environment variables for JWT auth
+        required_vars = {
+            'account': account,
+            'user': user,
+            'warehouse': warehouse,
+            'database': database,
+            'schema': schema,
+            'role': role
         }
         
-        # Validate required environment variables
-        missing_vars = [k for k, v in self.config.items() if not v]
+        missing_vars = [k for k, v in required_vars.items() if not v]
         if missing_vars:
             raise ValueError(f"❌ Missing environment variables: {', '.join(missing_vars)}")
+        
+        # Setup connection config for JWT authentication
+        self.config = {
+            'account': account,
+            'user': user,
+            'authenticator': authenticator,
+            'warehouse': warehouse,
+            'database': database,
+            'schema': schema,
+            'role': role
+        }
+        
+        # Handle private key for JWT authentication
+        if private_key:
+            import tempfile
+            # Create temporary file for private key
+            key_fd, key_path = tempfile.mkstemp(suffix='.p8', text=True)
+            with open(key_path, 'w') as key_file:
+                key_file.write(private_key)
+            
+            self.config['private_key_file'] = key_path
+            if private_key_passphrase:
+                self.config['private_key_file_pwd'] = private_key_passphrase
+        else:
+            # Fall back to password auth if no private key provided
+            password = os.getenv('SNOWFLAKE_PASSWORD')
+            if password:
+                self.config['password'] = password
+                self.config['authenticator'] = 'snowflake'
+            else:
+                raise ValueError("❌ Either SNOWFLAKE_PRIVATE_KEY or SNOWFLAKE_PASSWORD must be provided")
         
         self.connection = None
         
@@ -73,10 +115,19 @@ class TenableDataCleaner:
             raise
     
     def disconnect(self) -> None:
-        """Close Snowflake connection"""
+        """Close Snowflake connection and cleanup temporary files"""
         if self.connection:
             self.connection.close()
             logger.info("🔌 Disconnected from Snowflake")
+        
+        # Clean up temporary private key file
+        if hasattr(self, 'config') and 'private_key_file' in self.config:
+            try:
+                import os
+                os.remove(self.config['private_key_file'])
+                logger.debug("🗑️ Cleaned up temporary private key file")
+            except Exception as e:
+                logger.warning(f"⚠️ Failed to cleanup temporary private key file: {e}")
     
     def get_table_stats(self, table_name: str) -> Dict[str, Any]:
         """
