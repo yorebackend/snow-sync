@@ -92,10 +92,7 @@ class TenableDataCleaner:
                 except:
                     logger.debug("Private key is not base64 encoded")
             
-            # Ensure proper PEM format
-            if not processed_key.startswith('-----BEGIN'):
-                logger.error("Private key does not start with -----BEGIN")
-                raise ValueError("Invalid private key format - must be PEM format starting with -----BEGIN")
+
             
             # Create temporary file for private key
             key_fd, key_path = tempfile.mkstemp(suffix='.p8', text=True)
