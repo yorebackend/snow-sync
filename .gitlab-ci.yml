@@ -217,6 +217,18 @@ health_check:
     - echo "🔍 Checking pipeline health..."
     - cd automation/scripts
     - echo "🔧 Using environment variables for credentials"
+    - echo "🐛 Debug - Checking available Snowflake environment variables:"
+    - echo "SNOWFLAKE_ACCOUNT=${SNOWFLAKE_ACCOUNT:-'NOT_SET'}"
+    - echo "SNOWFLAKE_USER=${SNOWFLAKE_USER:-'NOT_SET'}"
+    - echo "SNOWFLAKE_AUTHENTICATOR=${SNOWFLAKE_AUTHENTICATOR:-'NOT_SET'}"
+    - echo "SNOWFLAKE_WAREHOUSE=${SNOWFLAKE_WAREHOUSE:-'NOT_SET'}"
+    - echo "SNOWFLAKE_DATABASE=${SNOWFLAKE_DATABASE:-'NOT_SET'}"
+    - echo "SNOWFLAKE_SCHEMA=${SNOWFLAKE_SCHEMA:-'NOT_SET'}"
+    - echo "SNOWFLAKE_ROLE=${SNOWFLAKE_ROLE:-'NOT_SET'}"
+    - echo "SNOWFLAKE_PRIVATE_KEY length=${#SNOWFLAKE_PRIVATE_KEY} chars"
+    - echo "🐛 Debug - Checking Tenable environment variables:"
+    - echo "TENABLE_ACCESS_KEY=${TENABLE_ACCESS_KEY:-'NOT_SET'}"
+    - echo "TENABLE_SECRET_KEY length=${#TENABLE_SECRET_KEY} chars"
     - python check_pipeline_status.py
     - echo "✅ Health check completed"
   rules:
