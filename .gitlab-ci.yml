@@ -1,69 +1,13 @@
 stages:
-  - export
-  - ingest
-  - transform
-  # - cleanup  # Disabled for now
+  - test
 
-variables:
-  AWS_REGION: us-west-2
-  GO_VERSION: "1.21"
-  PYTHON_VERSION: "3.11"
-
-# Daily scheduled pipeline (runs at 2 AM UTC)
-.scheduled_job_template: &scheduled_job
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-    - if: $CI_PIPELINE_SOURCE == "web" && $MANUAL_RUN == "true"
-
-# Export Tenable Data (Step 1)
-export_tenable_data:
-  <<: *scheduled_job
-  stage: export
-  image: golang:${GO_VERSION}-alpine
-  # Explicitly inherit Tenable variables
-  variables:
-    TENABLE_ACCESS_KEY: $TENABLE_ACCESS_KEY
-    TENABLE_SECRET_KEY: $TENABLE_SECRET_KEY
-  before_script:
-    - apk update && apk add --no-cache git ca-certificates tzdata
-    - cd tenable-go
-    - go mod tidy
-  script:
-    - echo "🔄 Starting Tenable data export..."
-    - 'echo "Using Access Key ${TENABLE_ACCESS_KEY:0:8}..."' 
-    - |
-      cat > .env << EOF
-      TENABLE_ACCESS_KEY=${TENABLE_ACCESS_KEY}
-      TENABLE_SECRET_KEY=${TENABLE_SECRET_KEY}
-      EOF
-    - echo "📊 Exporting Assets..."
-    - go run ./cmd/export-assets
-    - echo "🛡️ Exporting Vulnerabilities..."  
-    - go run ./cmd/export-vulns
-    - echo "✅ Data export completed"
-    - ls -la data/
-  artifacts:
-    paths:
-      - tenable-go/data/*.ndjson
-    expire_in: 7 days
-    reports:
-      dotenv: tenable-go/.env
-  environment:
-    name: $CI_COMMIT_REF_NAME
-  retry:
-    max: 2
-    when:
-      - runner_system_failure
-      - api_failure
-
-# Ingest to Snowflake (Step 2)
-ingest_to_snowflake:
-  <<: *scheduled_job
-  stage: ingest
-  image: python:${PYTHON_VERSION}-slim
-  needs: 
-    - export_tenable_data
-  # Explicitly inherit Snowflake variables
+test_snowflake_connection:
+  stage: test
+  image: python:3.11-slim
+  tags:
+    - aws
+    - prd
+    - us-west-2
   variables:
     SNOWFLAKE_ACCOUNT: $SNOWFLAKE_ACCOUNT
     SNOWFLAKE_USER: $SNOWFLAKE_USER
@@ -77,201 +21,33 @@ ingest_to_snowflake:
   before_script:
     - apt-get update && apt-get install -y curl
     - pip install --upgrade pip
-    - pip install snowflake-cli-labs[pandas,secure-local-storage]
+    - pip install snowflake-cli-labs
+    # Reconstruct private key file
+    - echo "$SNOWFLAKE_PRIVATE_KEY" > /tmp/snowflake_key.p8
   script:
-    - echo "❄️ Starting Snowflake ingestion..."
-    - cd tenable-go
+    - echo "🔍 Checking Snowflake environment variables:"
+    - echo "SNOWFLAKE_ACCOUNT=${SNOWFLAKE_ACCOUNT:-NOT SET}"
+    - echo "SNOWFLAKE_USER=${SNOWFLAKE_USER:-NOT SET}"
+    - echo "SNOWFLAKE_AUTHENTICATOR=${SNOWFLAKE_AUTHENTICATOR:-NOT SET}"
+    - echo "SNOWFLAKE_WAREHOUSE=${SNOWFLAKE_WAREHOUSE:-NOT SET}"
+    - echo "SNOWFLAKE_DATABASE=${SNOWFLAKE_DATABASE:-NOT SET}"
+    - echo "SNOWFLAKE_SCHEMA=${SNOWFLAKE_SCHEMA:-NOT SET}"
+    - echo "SNOWFLAKE_ROLE=${SNOWFLAKE_ROLE:-NOT SET}"
+    - echo "SNOWFLAKE_PRIVATE_KEY preview (first 3 lines):"
+    - echo "$SNOWFLAKE_PRIVATE_KEY" | head -n 3
+    - echo "🔐 Testing Snowflake JWT connection..."
     - |
-      # Create private key file for JWT authentication
-      echo "${SNOWFLAKE_PRIVATE_KEY}" > /tmp/snowflake_private_key.p8
-      # Configure Snowflake connection with JWT authentication
-      snow --config-file /tmp/snow_config.toml connection add tenable_conn \
+      snow connection add test_conn \
         --account "${SNOWFLAKE_ACCOUNT}" \
         --user "${SNOWFLAKE_USER}" \
         --authenticator "${SNOWFLAKE_AUTHENTICATOR}" \
-        --private-key-path "/tmp/snowflake_private_key.p8" \
+        --private-key-path "/tmp/snowflake_key.p8" \
         --private-key-passphrase "${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE}" \
         --warehouse "${SNOWFLAKE_WAREHOUSE}" \
         --database "${SNOWFLAKE_DATABASE}" \
         --schema "${SNOWFLAKE_SCHEMA}" \
         --role "${SNOWFLAKE_ROLE}"
-    - |
-      # Function to upload file to Snowflake
-      upload_to_snowflake() {
-        local file_path=$1
-        local table_name=$2
-        local stage_name="@TENABLE_STAGE"
-        
-        echo "📤 Uploading ${file_path} to ${stage_name}..."
-        
-        # Upload to stage
-        snow --config-file /tmp/snow_config.toml sql \
-          -q "PUT 'file://${PWD}/${file_path}' ${stage_name} AUTO_COMPRESS=FALSE OVERWRITE=TRUE;" \
-          --connection tenable_conn
-        
-        # Copy from stage to table
-        local filename=$(basename "$file_path")
-        echo "📥 Copying ${filename} to ${table_name}..."
-        
-        snow --config-file /tmp/snow_config.toml sql \
-          -q "COPY INTO ${table_name} FROM ${stage_name}/${filename} FILE_FORMAT = (TYPE = 'JSON');" \
-          --connection tenable_conn
-          
-        echo "✅ Successfully ingested ${filename} to ${table_name}"
-      }
-    - |
-      # Upload all ndjson files
-      for file in data/*.ndjson; do
-        if [[ -f "$file" ]]; then
-          if [[ $file == *"assets"* ]]; then
-            upload_to_snowflake "$file" "RAW.TENABLE_ASSET_DATA"
-          elif [[ $file == *"vulns"* ]]; then
-            upload_to_snowflake "$file" "RAW.TENABLE_VULN_DATA"
-          fi
-        fi
-      done
-    # Clean up temporary private key file for security
-    - rm -f /tmp/snowflake_private_key.p8
-    - echo "✅ Snowflake ingestion completed"
+    - snow sql -c test_conn -q "SELECT CURRENT_USER();"
+    - echo "✅ Snowflake connection is working!"
   environment:
-    name: $CI_COMMIT_REF_NAME
-  retry:
-    max: 2
-    when:
-      - runner_system_failure
-
-# Transform Data (Step 3)
-transform_snowflake_data:
-  <<: *scheduled_job
-  stage: transform
-  image: python:${PYTHON_VERSION}-slim
-  needs:
-    - ingest_to_snowflake
-  tags:
-    - aws
-    - prd
-    - us-west-2
-  # Explicitly inherit Snowflake variables
-  variables:
-    SNOWFLAKE_ACCOUNT: $SNOWFLAKE_ACCOUNT
-    SNOWFLAKE_USER: $SNOWFLAKE_USER
-    SNOWFLAKE_AUTHENTICATOR: $SNOWFLAKE_AUTHENTICATOR
-    SNOWFLAKE_PRIVATE_KEY: $SNOWFLAKE_PRIVATE_KEY
-    SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: $SNOWFLAKE_PRIVATE_KEY_PASSPHRASE
-    SNOWFLAKE_WAREHOUSE: $SNOWFLAKE_WAREHOUSE
-    SNOWFLAKE_DATABASE: $SNOWFLAKE_DATABASE
-    SNOWFLAKE_SCHEMA: $SNOWFLAKE_SCHEMA
-    SNOWFLAKE_ROLE: $SNOWFLAKE_ROLE
-  before_script:
-    - apt-get update && apt-get install -y curl gcc g++ build-essential python3-dev libffi-dev libssl-dev
-    - pip install --upgrade pip
-    - pip install -r automation/scripts/requirements.txt
-  script:
-    - echo "🔄 Starting data transformation..."
-    - cd automation/scripts
-    - echo "🔧 Using environment variables for credentials"
-    - python transform_tenable_data.py
-    - echo "✅ Data transformation completed"
-  environment:
-    name: $CI_COMMIT_REF_NAME
-  retry:
-    max: 2
-    when:
-      - runner_system_failure
-
-# Cleanup old data files (Step 4) - DISABLED FOR NOW
-# cleanup_old_data:
-#   <<: *scheduled_job
-#   stage: cleanup
-#   image: python:${PYTHON_VERSION}-slim
-#   needs:
-#     - transform_snowflake_data
-#   tags:
-#     - aws
-#     - prd
-#     - us-west-2
-#   before_script:
-#     - apt-get update && apt-get install -y curl gcc g++ build-essential python3-dev libffi-dev libssl-dev
-#     - pip install --upgrade pip
-#     - pip install -r automation/scripts/requirements.txt
-#   script:
-#     - echo "🧹 Cleaning up old data..."
-#     - cd automation/scripts
-#     - echo "🔧 Using environment variables for credentials"
-#     - python cleanup_old_data.py
-#     - echo "✅ Cleanup completed"
-#   environment:
-#     name: $CI_COMMIT_REF_NAME
-#   when: always
-
-# Development pipeline (manual trigger)
-dev_pipeline:
-  extends: export_tenable_data
-  rules:
-    - if: $CI_COMMIT_BRANCH == "dev" && $CI_PIPELINE_SOURCE == "push"
-  variables:
-    TENABLE_ACCESS_KEY: $DEV_TENABLE_ACCESS_KEY
-    TENABLE_SECRET_KEY: $DEV_TENABLE_SECRET_KEY
-    SNOWFLAKE_ACCOUNT: $DEV_SNOWFLAKE_ACCOUNT
-    SNOWFLAKE_DATABASE: $DEV_SNOWFLAKE_DATABASE
-
-# Production pipeline (protected)
-prod_pipeline:
-  extends: export_tenable_data  
-  rules:
-    - if: $CI_COMMIT_BRANCH == "prod" && $CI_PIPELINE_SOURCE == "schedule"
-    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "schedule"
-  variables:
-    TENABLE_ACCESS_KEY: $PROD_TENABLE_ACCESS_KEY
-    TENABLE_SECRET_KEY: $PROD_TENABLE_SECRET_KEY
-    SNOWFLAKE_ACCOUNT: $PROD_SNOWFLAKE_ACCOUNT
-    SNOWFLAKE_DATABASE: $PROD_SNOWFLAKE_DATABASE
-
-# Health check job (can be run manually or scheduled)
-health_check:
-  stage: transform
-  image: python:${PYTHON_VERSION}-slim
-  tags:
-    - aws
-    - prd
-    - us-west-2
-  # Explicitly inherit all project variables
-  variables:
-    SNOWFLAKE_ACCOUNT: $SNOWFLAKE_ACCOUNT
-    SNOWFLAKE_USER: $SNOWFLAKE_USER
-    SNOWFLAKE_AUTHENTICATOR: $SNOWFLAKE_AUTHENTICATOR
-    SNOWFLAKE_PRIVATE_KEY: $SNOWFLAKE_PRIVATE_KEY
-    SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: $SNOWFLAKE_PRIVATE_KEY_PASSPHRASE
-    SNOWFLAKE_WAREHOUSE: $SNOWFLAKE_WAREHOUSE
-    SNOWFLAKE_DATABASE: $SNOWFLAKE_DATABASE
-    SNOWFLAKE_SCHEMA: $SNOWFLAKE_SCHEMA
-    SNOWFLAKE_ROLE: $SNOWFLAKE_ROLE
-    TENABLE_ACCESS_KEY: $TENABLE_ACCESS_KEY
-    TENABLE_SECRET_KEY: $TENABLE_SECRET_KEY
-  before_script:
-    - apt-get update && apt-get install -y curl gcc g++ build-essential python3-dev libffi-dev libssl-dev
-    - pip install --upgrade pip
-    - pip install -r automation/scripts/requirements.txt
-  script:
-    - echo "🔍 Checking pipeline health..."
-    - cd automation/scripts
-    - echo "🔧 Using environment variables for credentials"
-    - echo "🐛 Debug - Environment Variables Check:"
-    - echo "SNOWFLAKE_ACCOUNT=${SNOWFLAKE_ACCOUNT:-NOT_SET}"
-    - echo "SNOWFLAKE_USER=${SNOWFLAKE_USER:-NOT_SET}"
-    - echo "SNOWFLAKE_AUTHENTICATOR=${SNOWFLAKE_AUTHENTICATOR:-NOT_SET}"
-    - echo "SNOWFLAKE_WAREHOUSE=${SNOWFLAKE_WAREHOUSE:-NOT_SET}"
-    - echo "SNOWFLAKE_DATABASE=${SNOWFLAKE_DATABASE:-NOT_SET}"
-    - echo "SNOWFLAKE_SCHEMA=${SNOWFLAKE_SCHEMA:-NOT_SET}"
-    - echo "SNOWFLAKE_ROLE=${SNOWFLAKE_ROLE:-NOT_SET}"
-    - echo "SNOWFLAKE_PRIVATE_KEY length=${#SNOWFLAKE_PRIVATE_KEY} chars"
-    - echo "🔑 PRIVATE_KEY preview:"
-    - echo "${SNOWFLAKE_PRIVATE_KEY}" | head -c 100
-    - echo "🔍 All SNOWFLAKE env vars:"
-    - env | grep SNOWFLAKE || echo "No SNOWFLAKE variables found"
-    - python check_pipeline_status.py
-    - echo "✅ Health check completed"
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "web" && $RUN_HEALTH_CHECK == "true"
-    - when: manual
-      allow_failure: true
+    name: snowflake-connection-test
