@@ -32,7 +32,7 @@ def main():
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption()
         )
-        private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
+       # private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
 
         conn = snowflake.connector.connect(
             user=os.environ['SNOWFLAKE_USER'],
