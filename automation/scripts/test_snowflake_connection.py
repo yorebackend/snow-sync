@@ -10,7 +10,7 @@ def main():
         passphrase_var = 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE'
         if passphrase_var in os.environ:
             passphrase_b64 = os.environ[passphrase_var]
-            passphrase = base64.b64decode(passphrase_b64).decode('utf-8')
+            #passphrase = base64.b64decode(passphrase_b64).decode('utf-8')
         else:
             passphrase = ''
 
@@ -18,7 +18,7 @@ def main():
         private_key_var = 'SNOWFLAKE_PRIVATE_KEY'
         if private_key_var in os.environ:
             private_key_b64 = os.environ[private_key_var]
-            private_key_pem = base64.b64decode(private_key_b64).decode('utf-8')
+            #private_key_pem = base64.b64decode(private_key_b64).decode('utf-8')
         else:
             raise ValueError('SNOWFLAKE_PRIVATE_KEY_BASE64 environment variable is required')
 
@@ -32,7 +32,7 @@ def main():
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption()
         )
-       # private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
+        private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
 
         conn = snowflake.connector.connect(
             user=os.environ['SNOWFLAKE_USER'],
