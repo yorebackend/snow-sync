@@ -58,6 +58,19 @@ def main():
     try:
         conn = connect_to_snowflake()
         cs = conn.cursor()
+        
+        # Explicitly set warehouse, database, and schema
+        warehouse = os.environ["SNOWFLAKE_WAREHOUSE"]
+        database = os.environ["SNOWFLAKE_DATABASE"]
+        schema = os.environ["SNOWFLAKE_SCHEMA"]
+        
+        print(f"🔧 Setting warehouse: {warehouse}")
+        cs.execute(f"USE WAREHOUSE {warehouse}")
+        print(f"🔧 Setting database: {database}")
+        cs.execute(f"USE DATABASE {database}")
+        print(f"🔧 Setting schema: {schema}")
+        cs.execute(f"USE SCHEMA {schema}")
+        
         for file_path in files:
             upload_file(cs, file_path, stage, table)
         print("✅ All files uploaded and loaded successfully.")
