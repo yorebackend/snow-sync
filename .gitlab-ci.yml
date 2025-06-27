@@ -11,11 +11,12 @@ extract_data:
     - go mod download
   script:
     - echo "Building Go export scripts..."
-    - go build -o ../export-assets ./cmd/export-assets
-    - go build -o ../export-vulns ./cmd/export-vulns
+    - go build -o export-assets ./cmd/export-assets
+    - go build -o export-vulns ./cmd/export-vulns
     - echo "🚀 Running Go export scripts..."
     - ./export-assets
     - ./export-vulns
+    - cd "$CI_PROJECT_DIR"
     - sh scripts/validate_ndjson.sh
   artifacts:
     paths:
