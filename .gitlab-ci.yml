@@ -1,17 +1,50 @@
 stages:
-  - test
+  - extract
+  - upload
 
-test_snowflake_connection:
-  stage: test
-  image: python:3.11-slim
+extract_data:
+  stage: extract
+  image: golang:1.21-alpine
+  before_script:
+    - apk add --no-cache git ca-certificates
+    - go mod download
+  script:
+    - echo "🛠️ Building Go export scripts..."
+    - go build -o export-assets ./tenable-go/cmd/export-assets
+    - go build -o export-vulns ./tenable-go/cmd/export-vulns
+    - echo "🚀 Running Go export scripts..."
+    - ./export-assets
+    - ./export-vulns
+    - echo "🔍 Checking if .ndjson files exist..."
+    - |
+      count=$(ls data/*.ndjson 2>/dev/null | wc -l)
+      if [ "$count" -eq 0 ]; then
+        echo "❌ No .ndjson files found. Extraction failed."
+        exit 1
+      fi
+    - echo "✅ Extracted $count .ndjson file(s) successfully."
+  artifacts:
+    paths:
+      - data/*.ndjson
+    expire_in: 1 day
   tags:
     - aws
     - prd
     - us-west-2
+
+upload_to_snowflake:
+  stage: upload
+  image: python:3.11-slim
+  dependencies:
+    - extract_data
   before_script:
     - apt-get update && apt-get install -y gcc libffi-dev libssl-dev build-essential python3-dev
     - pip install --upgrade pip
     - pip install snowflake-connector-python cryptography
   script:
-    - echo "📄 Running Snowflake connection test script..."
-    - python3 automation/scripts/test_snowflake_connection.py
+    - echo "📄 Uploading .ndjson files to Snowflake..."
+    - python3 automation/scripts/upload_to_snowflake.py
+  tags:
+    - aws
+    - prd
+    - us-west-2
