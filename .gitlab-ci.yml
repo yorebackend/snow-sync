@@ -14,7 +14,8 @@ test_snowflake_connection:
     - pip install snowflake-connector-python cryptography
   script:
     - echo "🔐 Testing Snowflake JWT connection..."
-    - python3 - <<EOF
+    - |
+      python3 - <<EOF
 import os, base64
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cryptography.hazmat.primitives import serialization
