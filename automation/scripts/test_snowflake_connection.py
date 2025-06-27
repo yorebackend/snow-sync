@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives import serialization
 def main():
     try:
         # Decode base64-encoded passphrase
-        passphrase_var = 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64'
+        passphrase_var = 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE'
         if passphrase_var in os.environ:
             passphrase_b64 = os.environ[passphrase_var]
             passphrase = base64.b64decode(passphrase_b64).decode('utf-8')
@@ -15,7 +15,7 @@ def main():
             passphrase = ''
 
         # Decode base64-encoded private key
-        private_key_var = 'SNOWFLAKE_PRIVATE_KEY_BASE64'
+        private_key_var = 'SNOWFLAKE_PRIVATE_KEY'
         if private_key_var in os.environ:
             private_key_b64 = os.environ[private_key_var]
             private_key_pem = base64.b64decode(private_key_b64).decode('utf-8')
