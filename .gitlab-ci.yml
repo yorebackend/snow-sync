@@ -1,40 +1,72 @@
 stages:
-  - test
+  - upload
 
-test_snowflake_connection:
-  stage: test
+upload_to_snowflake:
+  stage: upload
   image: python:3.11-slim
   tags:
     - aws
     - prd
     - us-west-2
-  variables:
-    SNOWFLAKE_AUTHENTICATOR: jwt
   before_script:
-    - apt-get update && apt-get install -y curl openssl
+    - apt-get update && apt-get install -y gcc libffi-dev libssl-dev build-essential python3-dev
     - pip install --upgrade pip
-    - echo "🔐 Writing encrypted key to file..."
-    - echo "$SNOWFLAKE_PRIVATE_KEY" > /tmp/encrypted_key.p8
-    - echo "🔐 Decrypting using passphrase from CI variable..."
-    - openssl pkcs8 -topk8 \
-        -in /tmp/encrypted_key.p8 \
-        -out /tmp/decrypted_key.p8 \
-        -nocrypt \
-        -passin pass:"$SNOWFLAKE_PRIVATE_KEY_PASSPHRASE"
-    - head -n 1 /tmp/decrypted_key.p8
+    - pip install snowflake-connector-python cryptography
   script:
-    - echo "🔧 Adding Snowflake JWT connection..."
-    - snow connection add --connection-name test_conn \
-        --account "$SNOWFLAKE_ACCOUNT" \
-        --user "$SNOWFLAKE_USER" \
-        --authenticator "$SNOWFLAKE_AUTHENTICATOR" \
-        --private-key-path "/tmp/decrypted_key.p8" \
-        --role "$SNOWFLAKE_ROLE" \
-        --warehouse "$SNOWFLAKE_WAREHOUSE" \
-        --database "$SNOWFLAKE_DATABASE" \
-        --schema "$SNOWFLAKE_SCHEMA"
-    - echo "🔍 Running test query..."
-    - snow sql -c test_conn -q "SELECT CURRENT_USER();"
-    - echo "✅ JWT authentication successful!"
+    - echo "📦 Starting Snowflake upload job..."
+    - |
+      for file in data/*.ndjson; do
+        echo "🚀 Uploading $file to Snowflake..."
+        python3 - <<EOF
+import os, base64
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
+from cryptography.hazmat.primitives import serialization
+import snowflake.connector
+
+# Decode passphrase
+passphrase = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64']).decode()
+
+# Decode and load private key
+pem_data = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_BASE64'])
+key = load_pem_private_key(pem_data, password=passphrase.encode())
+
+# Convert to DER
+der_key = key.private_bytes(
+    encoding=serialization.Encoding.DER,
+    format=serialization.PrivateFormat.PKCS8,
+    encryption_algorithm=serialization.NoEncryption()
+)
+
+# Connect to Snowflake
+conn = snowflake.connector.connect(
+    user=os.environ['SNOWFLAKE_USER'],
+    account=os.environ['SNOWFLAKE_ACCOUNT'],
+    role=os.environ['SNOWFLAKE_ROLE'],
+    warehouse=os.environ['SNOWFLAKE_WAREHOUSE'],
+    database=os.environ['SNOWFLAKE_DATABASE'],
+    schema=os.environ['SNOWFLAKE_SCHEMA'],
+    private_key=base64.b64encode(der_key).decode()
+)
+cs = conn.cursor()
+try:
+    file_path = os.path.abspath("$file")
+    stage_name = "@your_stage_name"  # Replace with your actual stage
+    filename = os.path.basename(file_path)
+    copy_sql = f"""
+        COPY INTO {stage_name}/{filename}
+        FROM LOCALFILE='{file_path}'
+        FILE_FORMAT = (TYPE = 'JSON')
+        ON_ERROR = 'CONTINUE'
+        PURGE = FALSE;
+    """
+    print(f"🔄 Executing COPY: {copy_sql}")
+    cs.execute(copy_sql)
+    print("✅ COPY command completed.")
+finally:
+    cs.close()
+    conn.close()
+EOF
+      done
+    - echo "✅ All files uploaded to Snowflake!"
   environment:
-    name: snowflake-jwt-auth-test
+    name: snowflake-upload
