@@ -6,21 +6,21 @@ from cryptography.hazmat.primitives import serialization
 
 def main():
     try:
-        # Decode base64-encoded passphrase
+        # Get plain-text passphrase (not base64 anymore)
         passphrase_var = 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE'
         if passphrase_var in os.environ:
-            passphrase_b64 = os.environ[passphrase_var]
-            #passphrase = base64.b64decode(passphrase_b64).decode('utf-8')
+            passphrase = os.environ[passphrase_var]
+            # passphrase = base64.b64decode(passphrase_b64).decode('utf-8')  # ❌ unnecessary
         else:
             passphrase = ''
 
-        # Decode base64-encoded private key
+        # Get raw PEM private key (not base64-encoded)
         private_key_var = 'SNOWFLAKE_PRIVATE_KEY'
         if private_key_var in os.environ:
-            private_key_b64 = os.environ[private_key_var]
-            #private_key_pem = base64.b64decode(private_key_b64).decode('utf-8')
+            private_key_pem = os.environ[private_key_var]
+            # private_key_pem = base64.b64decode(private_key_b64).decode('utf-8')  # ❌ unnecessary
         else:
-            raise ValueError('SNOWFLAKE_PRIVATE_KEY_BASE64 environment variable is required')
+            raise ValueError('SNOWFLAKE_PRIVATE_KEY environment variable is required')
 
         # Decrypt and convert PEM to DER format
         key = load_pem_private_key(
@@ -34,6 +34,7 @@ def main():
         )
         private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
 
+        # Connect to Snowflake using decrypted key
         conn = snowflake.connector.connect(
             user=os.environ['SNOWFLAKE_USER'],
             account=os.environ['SNOWFLAKE_ACCOUNT'],
