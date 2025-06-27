@@ -13,16 +13,14 @@ test_snowflake_connection:
   before_script:
     - apt-get update && apt-get install -y curl openssl
     - pip install --upgrade pip
-    - pip install snowflake-cli-labs
-    # 🔐 Reconstruct encrypted PEM from text variable
-    - echo "🔐 Writing encrypted private key to file..."
-    - cat <<< "$SNOWFLAKE_PRIVATE_KEY" > /tmp/encrypted_key.p8
-    - echo "🔎 First 5 lines of PEM:"
-    - head -n 5 /tmp/encrypted_key.p8
-    # 🔐 Decrypt PEM using passphrase
-    - echo "🔐 Decrypting PEM with openssl..."
-    - openssl pkcs8 -in /tmp/encrypted_key.p8 -out /tmp/decrypted_key.p8 -nocrypt -passin pass:"$SNOWFLAKE_PRIVATE_KEY_PASSPHRASE"
-    - echo "✅ Decrypted PEM preview:"
+    - echo "🔐 Writing encrypted key to file..."
+    - echo "$SNOWFLAKE_PRIVATE_KEY" > /tmp/encrypted_key.p8
+    - echo "🔐 Decrypting using passphrase from CI variable..."
+    - openssl pkcs8 -topk8 \
+        -in /tmp/encrypted_key.p8 \
+        -out /tmp/decrypted_key.p8 \
+        -nocrypt \
+        -passin pass:"$SNOWFLAKE_PRIVATE_KEY_PASSPHRASE"
     - head -n 1 /tmp/decrypted_key.p8
   script:
     - echo "🔧 Adding Snowflake JWT connection..."
@@ -37,6 +35,6 @@ test_snowflake_connection:
         --schema "$SNOWFLAKE_SCHEMA"
     - echo "🔍 Running test query..."
     - snow sql -c test_conn -q "SELECT CURRENT_USER();"
-    - echo "✅ Snowflake JWT auth test succeeded!"
+    - echo "✅ JWT authentication successful!"
   environment:
     name: snowflake-jwt-auth-test
