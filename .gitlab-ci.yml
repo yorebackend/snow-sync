@@ -19,7 +19,7 @@ test_snowflake_connection:
       from cryptography.hazmat.primitives.serialization import load_pem_private_key;
       from cryptography.hazmat.primitives import serialization;
       import snowflake.connector;
-      pem = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_BASE64']);
+      pem = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY']);
       passphrase = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64']).decode();
       key = load_pem_private_key(pem, password=passphrase.encode());
       der = key.private_bytes(encoding=serialization.Encoding.DER,
