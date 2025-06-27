@@ -20,7 +20,7 @@ extract_data:
     - echo "🚀 Running Go export scripts..."
     - ./export-assets
     - ./export-vulns
-    - sh scripts/validate_ndjson.sh
+    - bash scripts/validate_ndjson.sh
   artifacts:
     paths:
       - data/*.ndjson
