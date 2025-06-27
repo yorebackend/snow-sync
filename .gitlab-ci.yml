@@ -14,8 +14,7 @@ test_snowflake_connection:
     - pip install snowflake-connector-python cryptography
   script:
     - echo "🔐 Testing Snowflake JWT connection..."
-    - |
-      python3 - <<EOF
+    - python3 -c "
 import os, base64
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cryptography.hazmat.primitives import serialization
@@ -46,9 +45,9 @@ conn = snowflake.connector.connect(
 
 cs = conn.cursor()
 try:
-    cs.execute("SELECT CURRENT_USER();")
-    print("✅ Connected as:", cs.fetchone()[0])
+    cs.execute('SELECT CURRENT_USER();')
+    print('✅ Connected as:', cs.fetchone()[0])
 finally:
     cs.close()
     conn.close()
-EOF
+"
