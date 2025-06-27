@@ -65,11 +65,46 @@ def main():
         schema = os.environ["SNOWFLAKE_SCHEMA"]
         
         print(f"🔧 Setting warehouse: {warehouse}")
-        cs.execute(f"USE WAREHOUSE {warehouse}")
+        try:
+            cs.execute(f"USE WAREHOUSE {warehouse}")
+            print(f"✅ Warehouse {warehouse} activated successfully")
+        except Exception as e:
+            print(f"❌ Failed to activate warehouse {warehouse}: {e}")
+            raise
+            
         print(f"🔧 Setting database: {database}")
-        cs.execute(f"USE DATABASE {database}")
+        try:
+            cs.execute(f"USE DATABASE {database}")
+            print(f"✅ Database {database} activated successfully")
+        except Exception as e:
+            print(f"❌ Failed to activate database {database}: {e}")
+            raise
+            
         print(f"🔧 Setting schema: {schema}")
-        cs.execute(f"USE SCHEMA {schema}")
+        try:
+            cs.execute(f"USE SCHEMA {schema}")
+            print(f"✅ Schema {schema} activated successfully")
+        except Exception as e:
+            print(f"❌ Failed to activate schema {schema}: {e}")
+            raise
+        
+        # Check if stage exists
+        print(f"🔍 Checking if stage {stage} exists...")
+        try:
+            cs.execute(f"DESCRIBE STAGE {stage}")
+            print(f"✅ Stage {stage} exists")
+        except Exception as e:
+            print(f"❌ Stage {stage} does not exist or access denied: {e}")
+            raise
+            
+        # Check if table exists
+        print(f"🔍 Checking if table {table} exists...")
+        try:
+            cs.execute(f"DESCRIBE TABLE {table}")
+            print(f"✅ Table {table} exists")
+        except Exception as e:
+            print(f"❌ Table {table} does not exist or access denied: {e}")
+            raise
         
         for file_path in files:
             upload_file(cs, file_path, stage, table)
