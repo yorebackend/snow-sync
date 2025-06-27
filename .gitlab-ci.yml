@@ -19,9 +19,35 @@ test_snowflake_connection:
       from cryptography.hazmat.primitives.serialization import load_pem_private_key;
       from cryptography.hazmat.primitives import serialization;
       import snowflake.connector;
-      pem = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY']);
-      passphrase = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64']).decode();
-      key = load_pem_private_key(pem, password=passphrase.encode());
+      passphrase_var = 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE'
+      if passphrase_var in os.environ:
+          passphrase_b64 = os.environ[passphrase_var]
+          passphrase = base64.b64decode(passphrase_b64).decode('utf-8')
+      else:
+          passphrase = ''
+      
+      private_key_var = 'SNOWFLAKE_PRIVATE'
+      if private_key_var in os.environ:
+          private_key_b64 = os.environ[private_key_var]
+          private_key_pem = base64.b64decode(private_key_b64).decode('utf-8')
+      else:
+          raise ValueError('SNOWFLAKE_PRIVATE_KEY_BASE64 environment variable is required')
+      
+      # Decrypt and convert PEM to DER format
+      key = load_pem_private_key(
+          private_key_pem.encode('utf-8'),
+          password=passphrase.encode('utf-8') if passphrase else None
+      )
+      der_key = key.private_bytes(
+          encoding=serialization.Encoding.DER,
+          format=serialization.PrivateFormat.PKCS8,
+          encryption_algorithm=serialization.NoEncryption()
+      )
+      private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
+
+
+
+
       der = key.private_bytes(encoding=serialization.Encoding.DER,
                               format=serialization.PrivateFormat.PKCS8,
                               encryption_algorithm=serialization.NoEncryption());
