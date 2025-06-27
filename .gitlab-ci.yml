@@ -13,22 +13,16 @@ extract_data:
     - echo "📁 Current directory: $CI_PROJECT_DIR"
     - ls -la $CI_PROJECT_DIR
     - cd $CI_PROJECT_DIR/tenable-go
-    - cd tenable-go
     - echo "🛠️ Building Go export scripts..."
     - go build -o ../export-assets ./cmd/export-assets
     - go build -o ../export-vulns ./cmd/export-vulns
-    - cd ..
+    - cd $CI_PROJECT_DIR
     - echo "🚀 Running Go export scripts..."
     - ./export-assets
     - ./export-vulns
     - echo "🔍 Checking if .ndjson files exist..."
-    - |
-      count=$(ls data/*.ndjson 2>/dev/null | wc -l)
-      if [ "$count" -eq 0 ]; then
-        echo "❌ No .ndjson files found. Extraction failed."
-        exit 1
-      fi
-    - echo "✅ Extracted $count .ndjson file(s) successfully."
+    - if [ $(ls data/*.ndjson 2>/dev/null | wc -l) -eq 0 ]; then echo '❌ No .ndjson files found. Extraction failed.'; exit 1; fi
+    - echo "✅ .ndjson files ready for upload."
   artifacts:
     paths:
       - data/*.ndjson
