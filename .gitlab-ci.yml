@@ -1,8 +1,8 @@
 stages:
-  - upload
+  - test
 
-upload_to_snowflake:
-  stage: upload
+test_snowflake_connection:
+  stage: test
   image: python:3.11-slim
   tags:
     - aws
@@ -13,25 +13,20 @@ upload_to_snowflake:
     - pip install --upgrade pip
     - pip install snowflake-connector-python cryptography
   script:
-    - echo "📦 Starting Snowflake upload job..."
-    - |
-      for file in data/*.ndjson; do
-        echo "🚀 Uploading $file to Snowflake..."
-        python3 - <<EOF
+    - echo "🔐 Testing Snowflake JWT connection..."
+    - python3 - <<EOF
 import os, base64
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cryptography.hazmat.primitives import serialization
 import snowflake.connector
 
-# Decode passphrase
+# Decode encrypted key and passphrase
+pem = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_BASE64'])
 passphrase = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64']).decode()
 
-# Decode and load private key
-pem_data = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_BASE64'])
-key = load_pem_private_key(pem_data, password=passphrase.encode())
-
-# Convert to DER
-der_key = key.private_bytes(
+# Decrypt key to DER
+key = load_pem_private_key(pem, password=passphrase.encode())
+der = key.private_bytes(
     encoding=serialization.Encoding.DER,
     format=serialization.PrivateFormat.PKCS8,
     encryption_algorithm=serialization.NoEncryption()
@@ -45,28 +40,14 @@ conn = snowflake.connector.connect(
     warehouse=os.environ['SNOWFLAKE_WAREHOUSE'],
     database=os.environ['SNOWFLAKE_DATABASE'],
     schema=os.environ['SNOWFLAKE_SCHEMA'],
-    private_key=base64.b64encode(der_key).decode()
+    private_key=base64.b64encode(der).decode()
 )
+
 cs = conn.cursor()
 try:
-    file_path = os.path.abspath("$file")
-    stage_name = "@your_stage_name"  # Replace with your actual stage
-    filename = os.path.basename(file_path)
-    copy_sql = f"""
-        COPY INTO {stage_name}/{filename}
-        FROM LOCALFILE='{file_path}'
-        FILE_FORMAT = (TYPE = 'JSON')
-        ON_ERROR = 'CONTINUE'
-        PURGE = FALSE;
-    """
-    print(f"🔄 Executing COPY: {copy_sql}")
-    cs.execute(copy_sql)
-    print("✅ COPY command completed.")
+    cs.execute("SELECT CURRENT_USER();")
+    print("✅ Connected as:", cs.fetchone()[0])
 finally:
     cs.close()
     conn.close()
 EOF
-      done
-    - echo "✅ All files uploaded to Snowflake!"
-  environment:
-    name: snowflake-upload
