@@ -14,9 +14,11 @@ extract_data:
     - go build -o export-assets ./cmd/export-assets
     - go build -o export-vulns ./cmd/export-vulns
     - echo "🚀 Running Go export scripts..."
+    - cp export-assets export-vulns "$CI_PROJECT_DIR/"
+    - cd "$CI_PROJECT_DIR"
+    - mkdir -p data
     - ./export-assets
     - ./export-vulns
-    - cd "$CI_PROJECT_DIR"
     - sh automation/scripts/validate_ndjson.sh
   artifacts:
     paths:
