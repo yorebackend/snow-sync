@@ -20,9 +20,7 @@ extract_data:
     - echo "🚀 Running Go export scripts..."
     - ./export-assets
     - ./export-vulns
-    - echo "🔍 Checking if .ndjson files exist..."
-    - if [ $(ls data/*.ndjson 2>/dev/null | wc -l) -eq 0 ]; then echo '❌ No .ndjson files found. Extraction failed.'; exit 1; fi
-    - echo "✅ .ndjson files ready for upload."
+    - sh scripts/validate_ndjson.sh
   artifacts:
     paths:
       - data/*.ndjson
