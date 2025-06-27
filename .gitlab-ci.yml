@@ -17,7 +17,7 @@ extract_data:
     - ./export-assets
     - ./export-vulns
     - cd "$CI_PROJECT_DIR"
-    - sh scripts/validate_ndjson.sh
+    - sh automation/scripts/validate_ndjson.sh
   artifacts:
     paths:
       - data/*.ndjson
