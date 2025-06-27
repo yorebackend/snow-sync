@@ -14,4 +14,4 @@ test_snowflake_connection:
     - pip install snowflake-connector-python cryptography
   script:
     - echo "📄 Running Snowflake connection test script..."
-    - python3 scripts/test_snowflake_connection.py
+    - python3 /automation/scripts/test_snowflake_connection.py
