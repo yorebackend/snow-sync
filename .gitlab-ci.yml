@@ -11,12 +11,12 @@ extract_data:
     - go mod download
   script:
     - echo "📁 Current directory: $CI_PROJECT_DIR"
-    - ls -la $CI_PROJECT_DIR
-    - cd $CI_PROJECT_DIR/tenable-go
+    - ls -la "$CI_PROJECT_DIR"
+    - cd "$CI_PROJECT_DIR/tenable-go"
     - echo "🛠️ Building Go export scripts..."
     - go build -o ../export-assets ./cmd/export-assets
     - go build -o ../export-vulns ./cmd/export-vulns
-    - cd $CI_PROJECT_DIR
+    - cd "$CI_PROJECT_DIR"
     - echo "🚀 Running Go export scripts..."
     - ./export-assets
     - ./export-vulns
