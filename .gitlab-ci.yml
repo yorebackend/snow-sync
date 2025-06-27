@@ -9,23 +9,19 @@ test_snowflake_connection:
     - prd
     - us-west-2
   variables:
-    SNOWFLAKE_AUTHENTICATOR: jwt  # Required lowercase for CLI
+    SNOWFLAKE_AUTHENTICATOR: jwt
   before_script:
     - apt-get update && apt-get install -y curl openssl
     - pip install --upgrade pip
     - pip install snowflake-cli-labs
-    # 🔍 Debug: verify GitLab file variable is injected
-    - echo "🔐 Checking file variable path..."
-    - echo "SNOWFLAKE_PRIVATE_KEY_FILE = $SNOWFLAKE_PRIVATE_KEY_FILE"
-    - ls -lh "$SNOWFLAKE_PRIVATE_KEY_FILE" || echo "❌ Private key file not found"
-    # 🔐 Decrypt private key using passphrase
-    - echo "🔐 Decrypting private key using openssl..."
-    - openssl pkcs8 -in "$SNOWFLAKE_PRIVATE_KEY_FILE" -out /tmp/decrypted_key.p8 -nocrypt -passin pass:"$SNOWFLAKE_PRIVATE_KEY_PASSPHRASE"
-    - echo "✅ Decryption complete. Preview of key:"
+    - echo "🔐 Reconstructing PEM file from text variable..."
+    - printf "%s\n" "$SNOWFLAKE_PRIVATE_KEY" > /tmp/encrypted_key.p8
+    - echo "🔐 Decrypting PEM with openssl..."
+    - openssl pkcs8 -in /tmp/encrypted_key.p8 -out /tmp/decrypted_key.p8 -nocrypt -passin pass:"$SNOWFLAKE_PRIVATE_KEY_PASSPHRASE"
+    - echo "✅ Decrypted key preview:"
     - head -n 1 /tmp/decrypted_key.p8
-    - wc -c /tmp/decrypted_key.p8
   script:
-    - echo "🔧 Setting up Snowflake connection using JWT..."
+    - echo "🔧 Adding Snowflake connection..."
     - snow connection add --connection-name test_conn \
         --account "$SNOWFLAKE_ACCOUNT" \
         --user "$SNOWFLAKE_USER" \
@@ -35,8 +31,8 @@ test_snowflake_connection:
         --warehouse "$SNOWFLAKE_WAREHOUSE" \
         --database "$SNOWFLAKE_DATABASE" \
         --schema "$SNOWFLAKE_SCHEMA"
-    - echo "🔍 Running test query to confirm connection..."
+    - echo "🔍 Running test query..."
     - snow sql -c test_conn -q "SELECT CURRENT_USER();"
-    - echo "✅ Snowflake connection test succeeded!"
+    - echo "✅ Connection test succeeded!"
   environment:
     name: snowflake-jwt-auth-test
