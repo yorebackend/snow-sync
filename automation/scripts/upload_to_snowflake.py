@@ -58,7 +58,7 @@ def connect_to_snowflake():
 def upload_file(cs, file_path, stage, table):
     """Upload a single NDJSON file to Snowflake stage and load into table"""
     filename = os.path.basename(file_path)
-    
+    cs.execute(f"USE WAREHOUSE {os.environ['SNOWFLAKE_WAREHOUSE']}")
     # Step 1: Upload file to Snowflake stage using PUT command
     put_cmd = f"PUT file://{file_path} @{stage} AUTO_COMPRESS=TRUE OVERWRITE=TRUE"
     print(f"🔼 Uploading: {put_cmd}")
