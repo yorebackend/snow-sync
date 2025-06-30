@@ -137,7 +137,7 @@ def main():
         schema = os.environ["SNOWFLAKE_SCHEMA"]
         
         # Validate all required objects exist
-        validate_snowflake_objects(cs, warehouse, database, schema, stage, table)
+        #validate_snowflake_objects(cs, warehouse, database, schema, stage, table)
         
         # Upload each file
         for file_path in files:
