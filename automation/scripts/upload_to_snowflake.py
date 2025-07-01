@@ -61,7 +61,7 @@ def upload_file(cs, file_path, stage, table):
     
     # Set role first, then warehouse
     print(f"🔧 Setting role: SG-APPEXT-SNOWFLAKE-SECURITYENG-ADMIN-ROLE")
-    cs.execute(f"USE ROLE SG-APPEXT-SNOWFLAKE-SECURITYENG-ADMIN-ROLE")
+    cs.execute('USE ROLE "SG-APPEXT-SNOWFLAKE-SECURITYENG-ADMIN-ROLE"')
     print(f"🔧 Setting warehouse: {os.environ['SNOWFLAKE_WAREHOUSE']}")
     cs.execute(f"USE WAREHOUSE {os.environ['SNOWFLAKE_WAREHOUSE']}")
     
