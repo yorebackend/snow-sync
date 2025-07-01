@@ -82,8 +82,23 @@ def upload_file(cs, file_path, stage, table):
             print(f"Could not list roles: {show_error}")
         raise
     
-    print(f"🔧 Setting warehouse: {os.environ['SNOWFLAKE_WAREHOUSE']}")
-    cs.execute(f"USE WAREHOUSE {os.environ['SNOWFLAKE_WAREHOUSE']}")
+    warehouse = os.environ['SNOWFLAKE_WAREHOUSE']
+    print(f"🔧 Setting warehouse: {warehouse}")
+    try:
+        cs.execute(f"USE WAREHOUSE {warehouse}")
+        print(f"✅ Warehouse {warehouse} activated successfully")
+    except Exception as e:
+        print(f"❌ Failed to activate warehouse {warehouse}: {e}")
+        print("🔍 Checking available warehouses...")
+        try:
+            cs.execute("SHOW WAREHOUSES")
+            warehouses = cs.fetchall()
+            print("Available warehouses:")
+            for wh_row in warehouses:
+                print(f"  - {wh_row[1]} (Status: {wh_row[2]})")
+        except Exception as show_error:
+            print(f"Could not list warehouses: {show_error}")
+        raise
     
     # Step 1: Upload file to Snowflake stage using PUT command
     put_cmd = f"PUT file://{file_path} @{stage} AUTO_COMPRESS=TRUE OVERWRITE=TRUE"
