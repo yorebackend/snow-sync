@@ -58,8 +58,13 @@ def connect_to_snowflake():
 def upload_file(cs, file_path, stage, table):
     """Upload a single NDJSON file to Snowflake stage and load into table"""
     filename = os.path.basename(file_path)
+    
+    # Set role first, then warehouse
+    print(f"🔧 Setting role: SG-APPEXT-SNOWFLAKE-SECURITYENG-ADMIN-ROLE")
+    cs.execute(f"USE ROLE SG-APPEXT-SNOWFLAKE-SECURITYENG-ADMIN-ROLE")
     print(f"🔧 Setting warehouse: {os.environ['SNOWFLAKE_WAREHOUSE']}")
     cs.execute(f"USE WAREHOUSE {os.environ['SNOWFLAKE_WAREHOUSE']}")
+    
     # Step 1: Upload file to Snowflake stage using PUT command
     put_cmd = f"PUT file://{file_path} @{stage} AUTO_COMPRESS=TRUE OVERWRITE=TRUE"
     print(f"🔼 Uploading: {put_cmd}")
@@ -75,6 +80,16 @@ def upload_file(cs, file_path, stage, table):
 
 def validate_snowflake_objects(cs, warehouse, database, schema, stage, table):
     """Validate that all required Snowflake objects exist"""
+    # Set role first
+    role = os.environ["SNOWFLAKE_ROLE"]
+    print(f"🔧 Setting role: {role}")
+    try:
+        cs.execute(f"USE ROLE {role}")
+        print(f"✅ Role {role} activated successfully")
+    except Exception as e:
+        print(f"❌ Failed to activate role {role}: {e}")
+        raise
+    
     print(f"🔧 Setting warehouse: {warehouse}")
     try:
         cs.execute(f"USE WAREHOUSE {warehouse}")
