@@ -60,8 +60,28 @@ def upload_file(cs, file_path, stage, table):
     filename = os.path.basename(file_path)
     
     # Set role first, then warehouse
-    print(f"🔧 Setting role: SG-APPEXT-SNOWFLAKE-SECURITYENG-ADMIN-ROLE")
-    cs.execute('USE ROLE "SG-APPEXT-SNOWFLAKE-SECURITYENG-ADMIN-ROLE"')
+    role = os.environ['SNOWFLAKE_ROLE']
+    print(f"🔧 Setting role: {role}")
+    try:
+        # Quote the role name if it contains special characters
+        if '-' in role or ' ' in role:
+            cs.execute(f'USE ROLE "{role}"')
+        else:
+            cs.execute(f"USE ROLE {role}")
+        print(f"✅ Role {role} activated successfully")
+    except Exception as e:
+        print(f"❌ Failed to activate role {role}: {e}")
+        print("🔍 Checking available roles...")
+        try:
+            cs.execute("SHOW ROLES")
+            roles = cs.fetchall()
+            print("Available roles:")
+            for role_row in roles:
+                print(f"  - {role_row[1]}")
+        except Exception as show_error:
+            print(f"Could not list roles: {show_error}")
+        raise
+    
     print(f"🔧 Setting warehouse: {os.environ['SNOWFLAKE_WAREHOUSE']}")
     cs.execute(f"USE WAREHOUSE {os.environ['SNOWFLAKE_WAREHOUSE']}")
     
