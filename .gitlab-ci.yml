@@ -22,28 +22,47 @@ validate_config:
     - echo "🔍 Validating environment configuration..."
     - |
       # Check required environment variables
-      required_vars=(
-        "TENABLE_ACCESS_KEY"
-        "TENABLE_SECRET_KEY"
-        "SNOWFLAKE_ACCOUNT"
-        "SNOWFLAKE_USER"
-        "SNOWFLAKE_ROLE"
-        "SNOWFLAKE_WAREHOUSE"
-        "SNOWFLAKE_DATABASE"
-        "SNOWFLAKE_SCHEMA"
-        "SNOWFLAKE_PRIVATE_KEY_BASE64"
-      )
+      missing_vars=""
       
-      missing_vars=()
-      for var in "${required_vars[@]}"; do
-        if [ -z "${!var}" ]; then
-          missing_vars+=("$var")
-        fi
-      done
+      # Check each required variable
+      if [ -z "$TENABLE_ACCESS_KEY" ]; then
+        missing_vars="$missing_vars TENABLE_ACCESS_KEY"
+      fi
       
-      if [ ${#missing_vars[@]} -ne 0 ]; then
-        echo "❌ Missing required environment variables:"
-        printf '%s\n' "${missing_vars[@]}"
+      if [ -z "$TENABLE_SECRET_KEY" ]; then
+        missing_vars="$missing_vars TENABLE_SECRET_KEY"
+      fi
+      
+      if [ -z "$SNOWFLAKE_ACCOUNT" ]; then
+        missing_vars="$missing_vars SNOWFLAKE_ACCOUNT"
+      fi
+      
+      if [ -z "$SNOWFLAKE_USER" ]; then
+        missing_vars="$missing_vars SNOWFLAKE_USER"
+      fi
+      
+      if [ -z "$SNOWFLAKE_ROLE" ]; then
+        missing_vars="$missing_vars SNOWFLAKE_ROLE"
+      fi
+      
+      if [ -z "$SNOWFLAKE_WAREHOUSE" ]; then
+        missing_vars="$missing_vars SNOWFLAKE_WAREHOUSE"
+      fi
+      
+      if [ -z "$SNOWFLAKE_DATABASE" ]; then
+        missing_vars="$missing_vars SNOWFLAKE_DATABASE"
+      fi
+      
+      if [ -z "$SNOWFLAKE_SCHEMA" ]; then
+        missing_vars="$missing_vars SNOWFLAKE_SCHEMA"
+      fi
+      
+      if [ -z "$SNOWFLAKE_PRIVATE_KEY_BASE64" ]; then
+        missing_vars="$missing_vars SNOWFLAKE_PRIVATE_KEY_BASE64"
+      fi
+      
+      if [ -n "$missing_vars" ]; then
+        echo "❌ Missing required environment variables:$missing_vars"
         exit 1
       fi
       
