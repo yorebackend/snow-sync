@@ -1,8 +1,6 @@
 stages:
   - validate
   - extract
-  - transform
-  - upload
   - verify
 
 variables:
@@ -93,14 +91,15 @@ validate_config:
     - prd
     - us-west-2
 
-# Extract Tenable data
+# Extract and transform Tenable data
 extract_tenable_data:
   stage: extract
   image: golang:1.21-alpine
   timeout: 60 minutes
   before_script:
-    - apk add --no-cache git ca-certificates curl
+    - apk add --no-cache git ca-certificates curl jq python3 py3-pip
     - go mod download
+    - pip3 install pandas numpy
   script:
     - echo "🔨 Building Tenable data extraction application..."
     - go build -o tenable-data-ingestion main.go
@@ -142,26 +141,8 @@ extract_tenable_data:
     
     # Skip JSON validation - data is already in correct format for Snowflake
     - echo "✅ Skipping JSON validation - proceeding with data upload"
-  artifacts:
-    paths:
-      - $TENABLE_DATA_DIR/*.ndjson
-    expire_in: 1 day
-  tags:
-    - aws
-    - prd
-    - us-west-2
-
-# Transform and validate data
-transform_data:
-  stage: transform
-  image: python:3.11-slim
-  dependencies:
-    - extract_tenable_data
-  before_script:
-    - apt-get update && apt-get install -y jq
-    - pip install --upgrade pip
-    - pip install pandas numpy
-  script:
+    
+    # Transform and validate data (in same job to avoid artifact issues)
     - echo "🔄 Transforming and validating data..."
     
     # Count records in each file
@@ -206,6 +187,7 @@ transform_data:
       import json
       import glob
       import sys
+      import os
       
       def validate_file(filepath):
           print(f"Validating {filepath}...")
@@ -224,8 +206,9 @@ transform_data:
           print(f"✅ {filepath} validation passed")
           return True
       
+      data_dir = os.environ.get('TENABLE_DATA_DIR', 'data')
       all_valid = True
-      for file in glob.glob("data/*.ndjson"):
+      for file in glob.glob(f"{data_dir}/*.ndjson"):
           if not validate_file(file):
               all_valid = False
       
@@ -234,32 +217,21 @@ transform_data:
       EOF
     
     - echo "✅ Data transformation and validation completed"
-  artifacts:
-    paths:
-      - $TENABLE_DATA_DIR/*.ndjson
-    reports:
-      junit: test-results.xml
-    expire_in: 1 day
-  tags:
-    - aws
-    - prd
-    - us-west-2
-
-# Upload to Snowflake
-upload_to_snowflake:
-  stage: upload
-  image: python:3.11-slim
-  dependencies:
-    - transform_data
-  before_script:
-    - apt-get update && apt-get install -y gcc libffi-dev libssl-dev build-essential python3-dev
-    - pip install --upgrade pip
-    - pip install snowflake-connector-python cryptography
-  script:
+    
+    # Upload to Snowflake (in same job to avoid artifact issues)
     - echo "📄 Uploading data to Snowflake..."
     - |
+      # Install Python dependencies for Snowflake upload
+      pip3 install snowflake-connector-python cryptography
+      
+      # List files to be uploaded
+      echo "📁 Files to upload:"
+      ls -la $TENABLE_DATA_DIR/*.ndjson
+      
       # Process all files in batch mode (like Bitsight)
       python3 automation/scripts/upload_to_snowflake.py
+    
+    - echo "✅ Upload completed successfully"
   tags:
     - aws
     - prd
@@ -269,8 +241,6 @@ upload_to_snowflake:
 verify_upload:
   stage: verify
   image: python:3.11-slim
-  dependencies:
-    - upload_to_snowflake
   before_script:
     - apt-get update && apt-get install -y gcc libffi-dev libssl-dev build-essential python3-dev
     - pip install --upgrade pip
