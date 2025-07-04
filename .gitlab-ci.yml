@@ -159,18 +159,28 @@ extract_tenable_data:
           exit 1
         fi
         
-        # Validate each line as JSON
+        # Validate NDJSON format (each line should be valid JSON)
         line_number=0
+        error_count=0
         while IFS= read -r line; do
           line_number=$((line_number + 1))
           if [ -n "$line" ]; then
-            if ! echo "$line" | jq empty 2>/dev/null; then
+            # Use jq to validate the line as JSON
+            if ! echo "$line" | jq . >/dev/null 2>&1; then
               echo "❌ Invalid JSON in $file at line $line_number"
-              echo "❌ Line content: $line"
-              exit 1
+              error_count=$((error_count + 1))
+              # Only show first few errors to avoid spam
+              if [ $error_count -le 3 ]; then
+                echo "❌ Line content: $line"
+              fi
             fi
           fi
         done < "$file"
+        
+        if [ $error_count -gt 0 ]; then
+          echo "❌ Found $error_count JSON validation errors in $file"
+          exit 1
+        fi
         
         echo "✅ $file is valid JSON ($line_number lines)"
       done
