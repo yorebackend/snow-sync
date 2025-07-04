@@ -1,7 +1,6 @@
 stages:
   - validate
   - extract
-  - upload
   - verify
 
 variables:
@@ -181,34 +180,29 @@ extract_tenable_data:
       fi
     
     - echo "✅ Data transformation and validation completed"
-  artifacts:
-    paths:
-      - $TENABLE_DATA_DIR/*.ndjson
-    expire_in: 1 day
+    
+    # Upload to Snowflake (in same job to avoid artifact issues)
+    - echo "📄 Uploading data to Snowflake..."
+    - |
+      # Install Python dependencies for Snowflake upload
+      python3 -m venv /tmp/venv
+      . /tmp/venv/bin/activate
+      pip install snowflake-connector-python cryptography
+      
+      # List files to be uploaded
+      echo "📁 Files to upload:"
+      ls -la $TENABLE_DATA_DIR/*.ndjson
+      
+      # Upload all files to Snowflake
+      bash automation/scripts/run_snowflake_copy.sh
+    
+    - echo "✅ Upload completed successfully"
   tags:
     - aws
     - prd
     - us-west-2
 
-# Upload to Snowflake (separate stage like Bitsight)
-snowflake_copy:
-  stage: upload
-  image: python:3.11-slim
-  dependencies:
-    - extract_tenable_data
-  before_script:
-    - pip install snowflake-connector-python cryptography
-  script:
-    - bash automation/scripts/run_snowflake_copy.sh
-  tags:
-    - aws
-    - prd
-    - us-west-2
-  retry:
-    max: 2
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
+
 
 # Verify upload success
 verify_upload:
