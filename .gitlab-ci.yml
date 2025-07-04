@@ -97,9 +97,8 @@ extract_tenable_data:
   image: golang:1.21-alpine
   timeout: 60 minutes
   before_script:
-    - apk add --no-cache git ca-certificates curl jq python3 py3-pip
+    - apk add --no-cache git ca-certificates curl jq python3 py3-pip py3-pandas py3-numpy
     - go mod download
-    - pip3 install pandas numpy
   script:
     - echo "🔨 Building Tenable data extraction application..."
     - go build -o tenable-data-ingestion main.go
@@ -180,7 +179,7 @@ extract_tenable_data:
         echo "⚠️ Warning: Very few vulnerabilities extracted ($total_vulns)"
       fi
     
-    # Validate data quality
+    # Validate data quality (simplified without pandas)
     - echo "🔍 Validating data quality..."
     - |
       python3 << 'EOF'
@@ -221,8 +220,10 @@ extract_tenable_data:
     # Upload to Snowflake (in same job to avoid artifact issues)
     - echo "📄 Uploading data to Snowflake..."
     - |
-      # Install Python dependencies for Snowflake upload
-      pip3 install snowflake-connector-python cryptography
+      # Install Python dependencies for Snowflake upload using virtual environment
+      python3 -m venv /tmp/venv
+      . /tmp/venv/bin/activate
+      pip install snowflake-connector-python cryptography
       
       # List files to be uploaded
       echo "📁 Files to upload:"
