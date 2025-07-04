@@ -14,9 +14,9 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cryptography.hazmat.primitives import serialization
 
 
-def copy_file_to_snowflake(file_path, stage_name, table_name=None):
+def copy_file_to_snowflake(file_path):
     """Copy a single NDJSON file to Snowflake stage"""
-    print(f"Copying {file_path} to Snowflake stage {stage_name}...")
+    print(f"Copying {file_path} to Snowflake...")
     
     # Decode base64-encoded passphrase
     passphrase_var = 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64'
@@ -60,18 +60,16 @@ def copy_file_to_snowflake(file_path, stage_name, table_name=None):
     cs = conn.cursor()
     try:
         # Step 1: Upload file to Snowflake stage using PUT command
-        put_sql = f"PUT file://{file_path} @{stage_name} AUTO_COMPRESS=FALSE OVERWRITE=TRUE;"
+        put_sql = f"PUT file://{file_path} @TENABLE_ASSET_STAGE AUTO_COMPRESS=FALSE OVERWRITE=TRUE;"
         print('Executing PUT command:', put_sql)
         cs.execute(put_sql)
         print('PUT command executed successfully!')
         
-        # Step 2: Copy from stage to table (if table name provided)
-        if table_name:
-            filename = os.path.basename(file_path)
-            copy_sql = f"COPY INTO {table_name} FROM @{stage_name}/{filename} FILE_FORMAT=(TYPE=JSON) ON_ERROR='CONTINUE';"
-            print('Executing COPY command:', copy_sql)
-            cs.execute(copy_sql)
-            print('COPY command executed successfully!')
+        # Step 2: Copy from stage to table (optional - uncomment if you have a target table)
+        # copy_sql = f"COPY INTO tenable_findings FROM @TENABLE_ASSET_STAGE/{os.path.basename(file_path)} FILE_FORMAT=(TYPE=JSON) ON_ERROR='CONTINUE';"
+        # print('Executing COPY command:', copy_sql)
+        # cs.execute(copy_sql)
+        # print('COPY command executed successfully!')
         
     finally:
         cs.close()
@@ -123,7 +121,7 @@ def main():
             table_name = tables[file_type]
         
         try:
-            copy_file_to_snowflake(file_path, stage_name, table_name)
+            copy_file_to_snowflake(file_path)
             print(f"✅ Successfully copied {file_path} to Snowflake")
         except Exception as e:
             print(f"Error copying file {file_path}: {e}")
@@ -164,7 +162,7 @@ def main():
             
             try:
                 # Copy file to Snowflake
-                copy_file_to_snowflake(file_path, stage_name, table_name)
+                copy_file_to_snowflake(file_path)
                 
                 # Update stats
                 with open(file_path, 'r') as f:

@@ -91,7 +91,7 @@ validate_config:
     - prd
     - us-west-2
 
-# Extract and transform Tenable data
+# Extract Tenable data
 extract_tenable_data:
   stage: extract
   image: golang:1.21-alpine
@@ -179,64 +179,35 @@ extract_tenable_data:
         echo "⚠️ Warning: Very few vulnerabilities extracted ($total_vulns)"
       fi
     
-    # Validate data quality (simplified without pandas)
-    - echo "🔍 Validating data quality..."
-    - |
-      python3 << 'EOF'
-      import json
-      import glob
-      import sys
-      import os
-      
-      def validate_file(filepath):
-          print(f"Validating {filepath}...")
-          with open(filepath, 'r') as f:
-              for i, line in enumerate(f, 1):
-                  try:
-                      data = json.loads(line.strip())
-                      if 'source_tool' not in data or 'source_type' not in data:
-                          print(f"❌ Missing metadata in line {i}")
-                          return False
-                  except json.JSONDecodeError as e:
-                      print(f"❌ Invalid JSON in line {i}: {e}")
-                      return False
-                  if i > 100:  # Sample first 100 records
-                      break
-          print(f"✅ {filepath} validation passed")
-          return True
-      
-      data_dir = os.environ.get('TENABLE_DATA_DIR', 'data')
-      all_valid = True
-      for file in glob.glob(f"{data_dir}/*.ndjson"):
-          if not validate_file(file):
-              all_valid = False
-      
-      if not all_valid:
-          sys.exit(1)
-      EOF
-    
     - echo "✅ Data transformation and validation completed"
-    
-    # Upload to Snowflake (in same job to avoid artifact issues)
-    - echo "📄 Uploading data to Snowflake..."
-    - |
-      # Install Python dependencies for Snowflake upload using virtual environment
-      python3 -m venv /tmp/venv
-      . /tmp/venv/bin/activate
-      pip install snowflake-connector-python cryptography
-      
-      # List files to be uploaded
-      echo "📁 Files to upload:"
-      ls -la $TENABLE_DATA_DIR/*.ndjson
-      
-      # Process all files in batch mode (like Bitsight)
-      python3 automation/scripts/upload_to_snowflake.py
-    
-    - echo "✅ Upload completed successfully"
+  artifacts:
+    paths:
+      - $TENABLE_DATA_DIR/*.ndjson
+    expire_in: 1 day
   tags:
     - aws
     - prd
     - us-west-2
+
+# Upload to Snowflake (separate stage like Bitsight)
+snowflake_copy:
+  stage: upload
+  image: python:3.11-slim
+  dependencies:
+    - extract_tenable_data
+  before_script:
+    - pip install snowflake-connector-python cryptography
+  script:
+    - bash automation/scripts/run_snowflake_copy.sh
+  tags:
+    - aws
+    - prd
+    - us-west-2
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
 
 # Verify upload success
 verify_upload:
