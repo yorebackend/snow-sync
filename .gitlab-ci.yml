@@ -1,6 +1,7 @@
 stages:
   - validate
   - extract
+  - upload
   - verify
 
 variables:
