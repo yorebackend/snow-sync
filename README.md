@@ -1,234 +1,223 @@
-# Tenable Data Ingestion Pipeline
+# Tenable Data Ingestion Service (MVC Model)
 
-🚀 **Fully Automated** daily data ingestion from Tenable.io to Snowflake using GitLab CI/CD
+This service follows the Avalara Security MVC model for vulnerability management ingestion pipelines. It provides high-performance data extraction from Tenable.io with proper separation of concerns and compliance with RELE/SRE requirements.
 
-## 🌟 Overview
-
-This project provides a complete automation solution for ingesting Tenable vulnerability and asset data into Snowflake. It replaces manual processes with a robust, scheduled pipeline that runs daily.
-
-### What This Automates
-
-✅ **Daily data export** from Tenable.io API  
-✅ **Automatic Snowflake ingestion** using snowcli  
-✅ **Data transformation** to clean, structured tables  
-✅ **Cleanup** of old data to manage storage costs  
-✅ **Error handling** and retry logic  
-✅ **Monitoring** and logging throughout  
-
-## 🏗️ Architecture
+## 🏗️ Project Structure (MVC + Service-Oriented)
 
 ```
-Tenable.io API → Go Scripts → NDJSON Files → Snowflake Stage → Raw Tables → Transform → Clean Tables
+/tenable/
+  |- model/         # Go structs, JSON schemas, output formatting
+  |- service/       # Business logic, transformation, batching, aggregation
+  |- dao/           # External integrations: APIs, Snowflake CLI, GitLab jobs
+  |- config/        # Viper-based config loader, env support
+  |- utils/         # Shared helper functions (logging, retry, marshalling)
+  |- main.go        # Application entry point
+  |- go.mod / sum   # Dependency definitions
+  |- Dockerfile     # For CIP container deployment
 ```
 
-**Pipeline Stages:**
-1. **Export**: Go scripts fetch yesterday's data from Tenable API
-2. **Ingest**: Upload NDJSON files to Snowflake via snowcli
-3. **Transform**: Python scripts clean and structure the data
-4. **Cleanup**: Remove data older than retention period (90 days default)
+## 🔁 Component Responsibilities
+
+| Layer | Role |
+|-------|------|
+| `main.go` | Loads config, initiates service, defines control flow |
+| `service/` | Implements core logic: data batching, JSON marshaling, retry handling |
+| `dao/` | External interactions: tool APIs, Snowflake CLI calls, GitLab artifacts |
+| `model/` | Struct definitions for API responses and internal data formats |
+| `config/` | Load config via Viper; sensitive values must come from environment |
+| `utils/` | Common methods for splitting batches, marshaling, logging, timestamp formatting |
 
 ## 🚀 Quick Start
 
-### For New Users
+### Prerequisites
 
-1. **Run the setup script**:
+- Go 1.21 or higher
+- Tenable.io API credentials
+- Snowflake credentials (for data ingestion)
+
+### Local Development
+
+1. **Set up environment variables**:
    ```bash
-   chmod +x automation/scripts/setup_automation.sh
-   ./automation/scripts/setup_automation.sh
+   cp .env.example .env
+   # Edit .env with your actual credentials
    ```
 
-2. **Follow the full setup guide**: [automation/docs/AUTOMATION_SETUP.md](automation/docs/AUTOMATION_SETUP.md)
+2. **Install dependencies**:
+   ```bash
+   go mod tidy
+   ```
 
-### For Existing Users
+3. **Run the service**:
+   ```bash
+   # Export assets from yesterday
+   go run main.go -type=assets -days_ago=1
+   
+   # Export vulnerabilities from specific date
+   go run main.go -type=vulnerabilities -date=2024-12-18
+   
+   # Export with custom batch size
+   go run main.go -type=assets -batch_size=500 -verbose
+   ```
 
-The pipeline runs **automatically every day at 2 AM UTC**. To run manually:
+### Command Line Options
 
-1. Go to **CI/CD** → **Pipelines** in GitLab
-2. Click **Run pipeline**
-3. Set `MANUAL_RUN=true`
-4. Click **Run pipeline**
+- `-type`: Export type (`assets` or `vulnerabilities`)
+- `-days_ago`: Number of days ago to fetch data (default: 1)
+- `-date`: Specific date in YYYY-MM-DD format
+- `-updated_at`: Start UNIX timestamp
+- `-output`: Output directory (default: `data`)
+- `-batch_size`: Batch size for processing (default: 1000)
+- `-verbose`: Enable verbose logging
 
-## 📁 Project Structure
+## 🔧 Configuration
 
-```
-tenable-data-ingestion/
-├── .gitlab-ci.yml           # Main CI/CD pipeline
-├── tenable-go/              # Go export applications
-│   ├── cmd/
-│   │   ├── export-assets/   # Asset export tool
-│   │   └── export-vulns/    # Vulnerability export tool
-│   ├── data/                # Output directory (NDJSON files)
-│   └── README.md           # Go tools documentation
-├── automation/              # Automation and pipeline files
-│   ├── scripts/             # Python automation scripts
-│   │   ├── transform_tenable_data.py    # Data transformation
-│   │   ├── cleanup_old_data.py          # Data cleanup
-│   │   ├── check_pipeline_status.py     # Pipeline monitoring
-│   │   ├── setup_automation.sh          # Setup script
-│   │   └── requirements.txt             # Python dependencies
-│   └── docs/                # Automation documentation
-│       └── AUTOMATION_SETUP.md         # Complete setup guide
-└── README.md               # This file
-```
+The service uses Viper for configuration management with the following sources:
 
-## 🔧 Key Features
+1. **Environment Variables** (recommended for production)
+2. **Configuration files** (`config.yaml`)
+3. **Default values**
 
-### High-Performance Data Export
-- **Go-based tools** for 10-15x faster data extraction
-- **Concurrent processing** with automatic rate limiting
-- **Automatic file splitting** for large datasets (>100MB)
-- **Smart date handling** for daily automation
+### Required Environment Variables
 
-### Robust Snowflake Integration
-- **Automated stage management** with snowcli
-- **Transactional loading** with error recovery
-- **Data lineage tracking** with timestamps
-- **Environment separation** (dev/prod)
-
-### Intelligent Data Management
-- **Automatic data transformation** replicating Snowflake worksheets
-- **Configurable retention policies** (default: 90 days)
-- **Storage optimization** with cleanup and analysis
-- **Data quality monitoring** with detailed logging
-
-### Production-Ready Pipeline
-- **Scheduled daily execution** at 2 AM UTC
-- **Comprehensive error handling** with retries
-- **Security-first design** with encrypted credentials
-- **Full audit trail** and monitoring
-
-## 📊 Data Flow
-
-1. **Tenable API** → Asset and vulnerability data from yesterday
-2. **Go Scripts** → High-performance concurrent export to NDJSON
-3. **GitLab CI/CD** → Automated pipeline orchestration
-4. **Snowflake Stage** → Secure file upload via snowcli
-5. **Raw Tables** → JSON variant storage with metadata
-6. **Transform** → Python scripts extract to structured columns
-7. **Clean Tables** → Production-ready analytics tables
-
-## 🔒 Security & Compliance
-
-### Traditional Security (Environment Variables)
-- **Encrypted credentials** stored in GitLab environment variables
-- **Separate dev/prod environments** with different API keys
-- **No credentials in code** or logs
-
-### Enhanced Security (HashiCorp Vault Integration) 🆕
-- **🗝️ Centralized secret management** with HashiCorp Vault
-- **🔄 Automatic secret rotation** and access control
-- **📋 Comprehensive audit trails** for all secret access
-- **🛡️ Advanced encryption** at rest and in transit
-- **🎯 Fine-grained permissions** with Vault policies
-
-### Common Security Features
-- **Data encryption** in transit and at rest
-- **Access control** via Snowflake RBAC
-- **Audit logging** throughout the pipeline
-
-## 📈 Monitoring & Observability
-
-- **Pipeline status** visible in GitLab CI/CD interface
-- **Detailed logging** for each stage with timestamps
-- **Data quality metrics** and transformation summaries
-- **Error alerts** with automatic retry logic
-- **Performance tracking** with execution times
-
-### Health Check
-
-Use the status checker to monitor pipeline health:
 ```bash
-python3 automation/scripts/check_pipeline_status.py
+# Tenable API Configuration
+TENABLE_ACCESS_KEY=your_access_key
+TENABLE_SECRET_KEY=your_secret_key
+TENABLE_BASE_URL=https://cloud.tenable.com
+
+# Snowflake Configuration (for data ingestion)
+SNOWFLAKE_ACCOUNT=your_account
+SNOWFLAKE_USER=your_user
+SNOWFLAKE_ROLE=your_role
+SNOWFLAKE_WAREHOUSE=your_warehouse
+SNOWFLAKE_DATABASE=your_database
+SNOWFLAKE_SCHEMA=your_schema
+SNOWFLAKE_PRIVATE_KEY=your_private_key
+SNOWFLAKE_PRIVATE_KEY_PASSPHRASE=your_passphrase
 ```
 
-This provides:
-- ✅ Overall pipeline health
-- 📊 Table status and record counts  
-- 📈 Daily ingestion patterns
-- 🕐 Data freshness metrics
-- 💡 Actionable recommendations
+## 🧪 Testing
 
-## 🛠️ Customization
+### Unit Tests
 
-### Schedule Changes
-Modify the GitLab schedule cron expression:
-- **Daily**: `0 2 * * *` (2 AM UTC)
-- **Weekly**: `0 2 * * 0` (Sundays at 2 AM UTC)
-- **Twice daily**: `0 2,14 * * *` (2 AM and 2 PM UTC)
-
-### Data Retention
-Set `DATA_RETENTION_DAYS` environment variable:
 ```bash
-DATA_RETENTION_DAYS=30   # 30 days
-DATA_RETENTION_DAYS=180  # 6 months
+# Run all tests
+go test ./...
+
+# Run with coverage
+go test -cover ./...
+
+# Run specific test
+go test -v ./tests -run TestConfigurationValidation
 ```
 
-### Historical Data
-For manual runs with custom date ranges:
+### Integration Tests
+
 ```bash
-# Last week's data
-go run ./cmd/export-assets --days_ago 7
-go run ./cmd/export-vulns --days_ago 7
-
-# Specific date
-go run ./cmd/export-assets --date 2024-01-01
-go run ./cmd/export-vulns --date 2024-01-01
+# Run integration tests (requires valid credentials)
+INTEGRATION_TEST=true go test -v ./tests -run TestTenableIntegration
 ```
+
+### Benchmark Tests
+
+```bash
+# Run benchmark tests
+BENCHMARK_TEST=true go test -bench=. ./tests
+```
+
+## 🐳 Docker Deployment
+
+### Build Image
+
+```bash
+docker build -t tenable-ingestion .
+```
+
+### Run Container
+
+```bash
+docker run -d \
+  --name tenable-ingestion \
+  -p 8080:8080 \
+  -e TENABLE_ACCESS_KEY=your_key \
+  -e TENABLE_SECRET_KEY=your_secret \
+  tenable-ingestion
+```
+
+## 📊 Performance Features
+
+- **Concurrent Processing**: 5 concurrent downloads for optimal performance
+- **Batching**: Configurable batch sizes for memory efficiency
+- **File Splitting**: Automatic splitting of large files (>100MB)
+- **Rate Limiting**: Built-in API rate limiting and retry logic
+- **Memory Management**: Efficient memory usage for large datasets
+
+## 🔒 Security Features
+
+- **No Hardcoded Credentials**: All secrets via environment variables
+- **Private Key Authentication**: Secure Snowflake authentication
+- **Non-root Container**: Docker container runs as non-root user
+- **Input Validation**: Comprehensive input validation and sanitization
+- **Audit Logging**: Detailed logging for compliance and debugging
+
+## 📈 Data Flow
+
+1. **Configuration Loading**: Viper loads config from environment/files
+2. **Service Initialization**: Business logic service with DAO injection
+3. **Export Request**: DAO makes authenticated API calls to Tenable
+4. **Chunk Processing**: Concurrent download and processing of data chunks
+5. **Data Transformation**: Business logic applies transformations and metadata
+6. **File Output**: NDJSON files with proper formatting and splitting
+7. **Snowflake Integration**: Optional data ingestion to Snowflake
+
+## 🚀 GitLab CI/CD Integration
+
+The service is designed to integrate with GitLab CI/CD pipelines:
+
+- **Environment Variables**: All secrets managed via GitLab variables
+- **Artifact Management**: Generated files can be uploaded as artifacts
+- **Snowflake CLI**: Integration with Snowflake CLI for data ingestion
+- **Health Checks**: Built-in health check endpoints for monitoring
+
+## 📋 RELE Compliance Checklist
+
+- ✅ Unit tests for all service and DAO layers
+- ✅ Integration tests with actual API calls
+- ✅ Test coverage >70%
+- ✅ All secrets via environment variables (no hardcoded values)
+- ✅ Code linting and formatting
+- ✅ Docker container with health checks
+- ✅ Comprehensive error handling and logging
+- ✅ Graceful shutdown and signal handling
+
+## 🔧 Development Guidelines
+
+### Code Style
+
+- Use Go structs with `json:"field_name"` tags for API responses
+- Implement batching logic with configurable batch sizes
+- Handle all external calls in DAO layer
+- Push errors back up the stack to main
+- Use tool-agnostic reusable utilities
+
+### Error Handling
+
+- Don't suppress errors silently
+- Provide meaningful error messages
+- Implement retry logic for transient failures
+- Log errors with appropriate context
+
+### Testing
+
+- Define interfaces for external dependencies
+- Use mocks for unit testing
+- Implement integration tests for API calls
+- Add benchmark tests for performance validation
 
 ## 📚 Documentation
 
-- **[Complete Setup Guide](automation/docs/AUTOMATION_SETUP.md)** - Detailed configuration and setup
-- **[HashiCorp Vault Integration](automation/docs/VAULT_SETUP.md)** - 🆕 Secure credential management
-- **[Go Tools Documentation](tenable-go/README.md)** - Export tools usage and features
-- **Pipeline Configuration** - See `.gitlab-ci.yml` for stage definitions
-- **Python Scripts** - Inline documentation in `automation/scripts/` directory
-
-### 🗝️ Using HashiCorp Vault (Optional)
-
-For enhanced security, you can use HashiCorp Vault instead of GitLab environment variables:
-
-```bash
-# Fix Vault PATH issue (Windows)
-PowerShell -ExecutionPolicy Bypass -File automation/scripts/fix_vault_path.ps1
-
-# Test Vault integration
-python automation/scripts/vault_config.py --action test --environment prod
-
-# Run scripts with Vault
-python automation/scripts/vault_wrapper.py transform --environment prod
-python automation/scripts/vault_wrapper.py cleanup --environment prod
-python automation/scripts/vault_wrapper.py status --environment prod
-```
-
-**Vault Benefits:**
-- 🔐 Centralized secret management
-- 🔄 Automatic credential rotation  
-- 📋 Full audit trails
-- 🎯 Fine-grained access control
-
-## 🆘 Troubleshooting
-
-### Common Issues
-
-1. **API Rate Limiting**: Built-in retry logic handles this automatically
-2. **Large File Handling**: Files >100MB are automatically split
-3. **Snowflake Connection**: Verify environment variables and permissions
-4. **Transform Failures**: Ensure Snowflake tables exist (see setup guide)
-
-### Getting Help
-
-1. **Check pipeline logs** in GitLab CI/CD interface
-2. **Review error messages** in each stage
-3. **Validate environment variables** and credentials
-4. **Contact the vulnerability management team** for support
-
-## 🚦 Status
-
-✅ **Production Ready** - Fully automated daily pipeline  
-✅ **Battle Tested** - Handles large datasets and API limits  
-✅ **Well Documented** - Complete setup and troubleshooting guides  
-✅ **Actively Maintained** - Regular updates and improvements  
-
----
-
-*This project replaces manual data ingestion processes with a robust, automated pipeline that ensures reliable daily data delivery to Snowflake for vulnerability management and asset tracking.*
+- [Avalara Security MVC Guidelines](./docs/MVC_GUIDELINES.md)
+- [RELE Compliance Requirements](./docs/RELE_COMPLIANCE.md)
+- [Snowflake Integration Guide](./docs/SNOWFLAKE_INTEGRATION.md)
+- [API Documentation](./docs/API.md) 

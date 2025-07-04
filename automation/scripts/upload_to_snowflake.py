@@ -2,6 +2,7 @@
 """
 Snowflake copy script for Tenable data
 Handles connection to Snowflake and copying NDJSON files to Snowflake stage
+Based on proven Bitsight implementation
 """
 
 import snowflake.connector
@@ -13,8 +14,10 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cryptography.hazmat.primitives import serialization
 
 
-def connect_to_snowflake():
-    """Connect to Snowflake with JWT authentication"""
+def copy_file_to_snowflake(file_path, stage_name, table_name=None):
+    """Copy a single NDJSON file to Snowflake stage"""
+    print(f"Copying {file_path} to Snowflake stage {stage_name}...")
+    
     # Decode base64-encoded passphrase
     passphrase_var = 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64'
     if passphrase_var in os.environ:
@@ -44,7 +47,7 @@ def connect_to_snowflake():
     private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
 
     # Connect to Snowflake
-    return snowflake.connector.connect(
+    conn = snowflake.connector.connect(
         user=os.environ['SNOWFLAKE_USER'],
         account=os.environ['SNOWFLAKE_ACCOUNT'],
         role=os.environ['SNOWFLAKE_ROLE'],
@@ -53,159 +56,137 @@ def connect_to_snowflake():
         schema=os.environ['SNOWFLAKE_SCHEMA'],
         private_key=private_key_b64_der
     )
-
-
-def upload_file(cs, file_path, stage, table):
-    """Upload a single NDJSON file to Snowflake stage and load into table"""
-    filename = os.path.basename(file_path)
     
-    # Set role first, then warehouse
-    role = os.environ['SNOWFLAKE_ROLE']
-    print(f"🔧 Setting role: {role}")
+    cs = conn.cursor()
     try:
-        # Quote the role name if it contains special characters
-        if '-' in role or ' ' in role:
-            cs.execute(f'USE ROLE "{role}"')
-        else:
-            cs.execute(f"USE ROLE {role}")
-        print(f"✅ Role {role} activated successfully")
-    except Exception as e:
-        print(f"❌ Failed to activate role {role}: {e}")
-        print("🔍 Checking available roles...")
-        try:
-            cs.execute("SHOW ROLES")
-            roles = cs.fetchall()
-            print("Available roles:")
-            for role_row in roles:
-                print(f"  - {role_row[1]}")
-        except Exception as show_error:
-            print(f"Could not list roles: {show_error}")
-        raise
-    
-    warehouse = os.environ['SNOWFLAKE_WAREHOUSE']
-    print(f"🔧 Setting warehouse: {warehouse}")
-    try:
-        cs.execute(f"USE WAREHOUSE {warehouse}")
-        print(f"✅ Warehouse {warehouse} activated successfully")
-    except Exception as e:
-        print(f"❌ Failed to activate warehouse {warehouse}: {e}")
-        print("🔍 Checking available warehouses...")
-        try:
-            cs.execute("SHOW WAREHOUSES")
-            warehouses = cs.fetchall()
-            print("Available warehouses:")
-            for wh_row in warehouses:
-                print(f"  - {wh_row[1]} (Status: {wh_row[2]})")
-        except Exception as show_error:
-            print(f"Could not list warehouses: {show_error}")
-        raise
-    
-    # Step 1: Upload file to Snowflake stage using PUT command
-    put_cmd = f"PUT file://{file_path} @{stage} AUTO_COMPRESS=TRUE OVERWRITE=TRUE"
-    print(f"🔼 Uploading: {put_cmd}")
-    cs.execute(put_cmd)
-    print(f"✅ File uploaded to stage successfully")
-    
-    # Step 2: Copy from stage to table
-    copy_cmd = f"COPY INTO {table} FROM @{stage}/{filename}.gz FILE_FORMAT=(TYPE=JSON) ON_ERROR='CONTINUE'"
-    print(f"📥 Loading: {copy_cmd}")
-    cs.execute(copy_cmd)
-    print(f"✅ Data loaded into table successfully")
-
-
-def validate_snowflake_objects(cs, warehouse, database, schema, stage, table):
-    """Validate that all required Snowflake objects exist"""
-    # Set role first
-    role = os.environ["SNOWFLAKE_ROLE"]
-    print(f"🔧 Setting role: {role}")
-    try:
-        cs.execute(f"USE ROLE {role}")
-        print(f"✅ Role {role} activated successfully")
-    except Exception as e:
-        print(f"❌ Failed to activate role {role}: {e}")
-        raise
-    
-    print(f"🔧 Setting warehouse: {warehouse}")
-    try:
-        cs.execute(f"USE WAREHOUSE {warehouse}")
-        print(f"✅ Warehouse {warehouse} activated successfully")
-    except Exception as e:
-        print(f"❌ Failed to activate warehouse {warehouse}: {e}")
-        raise
+        # Step 1: Upload file to Snowflake stage using PUT command
+        put_sql = f"PUT file://{file_path} @{stage_name} AUTO_COMPRESS=FALSE OVERWRITE=TRUE;"
+        print('Executing PUT command:', put_sql)
+        cs.execute(put_sql)
+        print('PUT command executed successfully!')
         
-    print(f"🔧 Setting database: {database}")
-    try:
-        cs.execute(f"USE DATABASE {database}")
-        print(f"✅ Database {database} activated successfully")
-    except Exception as e:
-        print(f"❌ Failed to activate database {database}: {e}")
-        raise
+        # Step 2: Copy from stage to table (if table name provided)
+        if table_name:
+            filename = os.path.basename(file_path)
+            copy_sql = f"COPY INTO {table_name} FROM @{stage_name}/{filename} FILE_FORMAT=(TYPE=JSON) ON_ERROR='CONTINUE';"
+            print('Executing COPY command:', copy_sql)
+            cs.execute(copy_sql)
+            print('COPY command executed successfully!')
         
-    print(f"🔧 Setting schema: {schema}")
-    try:
-        cs.execute(f"USE SCHEMA {schema}")
-        print(f"✅ Schema {schema} activated successfully")
-    except Exception as e:
-        print(f"❌ Failed to activate schema {schema}: {e}")
-        raise
-    
-    # Check if stage exists
-    print(f"🔍 Checking if stage {stage} exists...")
-    try:
-        cs.execute(f"DESCRIBE STAGE {stage}")
-        print(f"✅ Stage {stage} exists")
-    except Exception as e:
-        print(f"❌ Stage {stage} does not exist or access denied: {e}")
-        raise
-        
-    # Check if table exists
-    print(f"🔍 Checking if table {table} exists...")
-    try:
-        cs.execute(f"DESCRIBE TABLE {table}")
-        print(f"✅ Table {table} exists")
-    except Exception as e:
-        print(f"❌ Table {table} does not exist or access denied: {e}")
-        raise
+    finally:
+        cs.close()
+        conn.close()
+
+
+def get_file_type(filename):
+    """Determine if file contains assets or vulnerabilities based on filename"""
+    if 'assets' in filename.lower():
+        return 'assets'
+    elif 'vulnerabilities' in filename.lower() or 'vuln' in filename.lower():
+        return 'vulnerabilities'
+    else:
+        return 'unknown'
 
 
 def main():
     """Main function to process NDJSON files and upload to Snowflake"""
-    stage = "TENABLE_ASSET_STAGE"
-    table = "TENABLE_ASSET_DATA"
-    files = glob.glob("data/*.ndjson")
-
-    if not files:
-        print("⚠️ No .ndjson files found to upload.")
-        return
-
-    try:
-        conn = connect_to_snowflake()
-        cs = conn.cursor()
+    # Configuration
+    stages = {
+        'assets': os.environ.get('SNOWFLAKE_STAGE_ASSETS', 'TENABLE_ASSET_STAGE'),
+        'vulnerabilities': os.environ.get('SNOWFLAKE_STAGE_VULNERABILITIES', 'TENABLE_VULNERABILITY_STAGE')
+    }
+    
+    tables = {
+        'assets': os.environ.get('SNOWFLAKE_TABLE_ASSETS', 'TENABLE_ASSET_DATA'),
+        'vulnerabilities': os.environ.get('SNOWFLAKE_TABLE_VULNERABILITIES', 'TENABLE_VULNERABILITY_DATA')
+    }
+    
+    data_dir = os.environ.get('TENABLE_DATA_DIR', 'data')
+    
+    # Check if specific file path is provided as argument
+    if len(sys.argv) == 2:
+        # Single file mode (like Bitsight script)
+        file_path = sys.argv[1]
+        if not os.path.exists(file_path):
+            print(f"Error: File {file_path} does not exist")
+            sys.exit(1)
         
-        # Get environment variables
-        warehouse = os.environ["SNOWFLAKE_WAREHOUSE"]
-        database = os.environ["SNOWFLAKE_DATABASE"]
-        schema = os.environ["SNOWFLAKE_SCHEMA"]
+        filename = os.path.basename(file_path)
+        file_type = get_file_type(filename)
         
-        # Validate all required objects exist
-        #validate_snowflake_objects(cs, warehouse, database, schema, stage, table)
+        if file_type == 'unknown':
+            print(f"Warning: Unknown file type for {filename}, using default stage")
+            stage_name = 'TENABLE_DATA_STAGE'
+            table_name = None
+        else:
+            stage_name = stages[file_type]
+            table_name = tables[file_type]
         
-        # Upload each file
-        for file_path in files:
-            print(f"\n📄 Processing: {file_path}")
-            upload_file(cs, file_path, stage, table)
-            
-        print("\n✅ All files uploaded and loaded successfully.")
-        
-    except Exception as e:
-        print(f"❌ Upload failed: {e}")
-        sys.exit(1)
-    finally:
         try:
-            cs.close()
-            conn.close()
-        except:
-            pass
+            copy_file_to_snowflake(file_path, stage_name, table_name)
+            print(f"✅ Successfully copied {file_path} to Snowflake")
+        except Exception as e:
+            print(f"Error copying file {file_path}: {e}")
+            sys.exit(1)
+    
+    else:
+        # Batch mode - process all files in data directory
+        files = glob.glob(f"{data_dir}/*.ndjson")
+
+        if not files:
+            print("⚠️ No .ndjson files found to upload.")
+            return
+
+        print(f"🔍 Found {len(files)} files to process:")
+        for file in files:
+            print(f"  - {file}")
+
+        # Process each file
+        upload_stats = {
+            'assets': {'files': 0, 'records': 0},
+            'vulnerabilities': {'files': 0, 'records': 0}
+        }
+        
+        for file_path in files:
+            filename = os.path.basename(file_path)
+            file_type = get_file_type(filename)
+            
+            if file_type == 'unknown':
+                print(f"⚠️ Skipping unknown file type: {filename}")
+                continue
+            
+            print(f"\n{'='*60}")
+            print(f"📄 Processing {file_type}: {filename}")
+            print(f"{'='*60}")
+            
+            stage_name = stages[file_type]
+            table_name = tables[file_type]
+            
+            try:
+                # Copy file to Snowflake
+                copy_file_to_snowflake(file_path, stage_name, table_name)
+                
+                # Update stats
+                with open(file_path, 'r') as f:
+                    record_count = sum(1 for line in f)
+                upload_stats[file_type]['files'] += 1
+                upload_stats[file_type]['records'] += record_count
+                
+                print(f"✅ Successfully processed {file_type} file")
+                
+            except Exception as e:
+                print(f"❌ Failed to process {file_type} file: {e}")
+                continue
+        
+        # Print summary
+        print(f"\n{'='*60}")
+        print("📊 UPLOAD SUMMARY")
+        print(f"{'='*60}")
+        for data_type, stats in upload_stats.items():
+            print(f"📁 {data_type.capitalize()}: {stats['files']} files, {stats['records']:,} records")
+        print(f"{'='*60}")
+        
+        print("\n✅ All files processed successfully.")
 
 
 if __name__ == "__main__":

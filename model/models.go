@@ -1,4 +1,4 @@
-package tenable
+package model
 
 // Asset represents a Tenable asset
 type Asset struct {
