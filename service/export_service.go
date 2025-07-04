@@ -52,6 +52,10 @@ func NewExportService(cfg *config.Config, logger *utils.Logger) *ExportService {
 func (s *ExportService) ExportAssets(ctx context.Context, timestamp int64, outputDir string, batchSize int) (*ExportResult, error) {
 	s.logger.Info("Starting asset export", "timestamp", timestamp, "batch_size", batchSize)
 
+	// Add timeout context (45 minutes total)
+	timeoutCtx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+	defer cancel()
+
 	startTime := time.Now()
 
 	// Start asset export
@@ -66,7 +70,7 @@ func (s *ExportService) ExportAssets(ctx context.Context, timestamp int64, outpu
 	time.Sleep(10 * time.Second)
 
 	// Stream and process chunks
-	result, err := s.streamChunksToFiles(ctx, exportUUID, "assets", timestamp, outputDir, batchSize)
+	result, err := s.streamChunksToFiles(timeoutCtx, exportUUID, "assets", timestamp, outputDir, batchSize)
 	if err != nil {
 		return nil, fmt.Errorf("failed to stream asset chunks: %w", err)
 	}
@@ -86,6 +90,10 @@ func (s *ExportService) ExportAssets(ctx context.Context, timestamp int64, outpu
 func (s *ExportService) ExportVulnerabilities(ctx context.Context, timestamp int64, outputDir string, batchSize int) (*ExportResult, error) {
 	s.logger.Info("Starting vulnerability export", "timestamp", timestamp, "batch_size", batchSize)
 
+	// Add timeout context (45 minutes total)
+	timeoutCtx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+	defer cancel()
+
 	startTime := time.Now()
 
 	// Start vulnerability export
@@ -100,7 +108,7 @@ func (s *ExportService) ExportVulnerabilities(ctx context.Context, timestamp int
 	time.Sleep(10 * time.Second)
 
 	// Stream and process chunks
-	result, err := s.streamChunksToFiles(ctx, exportUUID, "vulnerabilities", timestamp, outputDir, batchSize)
+	result, err := s.streamChunksToFiles(timeoutCtx, exportUUID, "vulnerabilities", timestamp, outputDir, batchSize)
 	if err != nil {
 		return nil, fmt.Errorf("failed to stream vulnerability chunks: %w", err)
 	}
@@ -168,13 +176,25 @@ func (s *ExportService) streamChunksToFiles(ctx context.Context, exportUUID, exp
 	const maxFileSizeMB = 100
 	const maxFileSizeBytes = maxFileSizeMB * 1024 * 1024
 
-	s.logger.Info("Starting concurrent chunk processing", "export_type", exportType, "max_file_size_mb", maxFileSizeMB)
+	// Timeout configuration
+	const maxWaitTime = 30 * time.Minute         // Maximum time to wait for export
+	const statusCheckInterval = 10 * time.Second // How often to check status
+	startTime := time.Now()
+	lastStatusChange := startTime
+	var lastStatus string
+
+	s.logger.Info("Starting concurrent chunk processing", "export_type", exportType, "max_file_size_mb", maxFileSizeMB, "max_wait_time", maxWaitTime)
 
 	for {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		default:
+		}
+
+		// Check timeout
+		if time.Since(startTime) > maxWaitTime {
+			return nil, fmt.Errorf("export timed out after %v - export may be stuck in QUEUED status", maxWaitTime)
 		}
 
 		// Get export status
@@ -185,6 +205,23 @@ func (s *ExportService) streamChunksToFiles(ctx context.Context, exportUUID, exp
 			continue
 		}
 
+		// Track status changes
+		if status.Status != lastStatus {
+			s.logger.Info("Export status changed", "from", lastStatus, "to", status.Status, "export_uuid", exportUUID)
+			lastStatus = status.Status
+			lastStatusChange = time.Now()
+		}
+
+		// Check for stuck status
+		if status.Status == "QUEUED" && time.Since(lastStatusChange) > 5*time.Minute {
+			s.logger.Warn("Export stuck in QUEUED status for more than 5 minutes", "export_uuid", exportUUID)
+		}
+
+		// Check for failed status
+		if status.Status == "FAILED" {
+			return nil, fmt.Errorf("export failed with status: %s", status.Status)
+		}
+
 		chunks := status.ChunksAvailable
 		s.logger.Debug("Export status", "status", status.Status, "chunks_available", len(chunks))
 
@@ -192,6 +229,14 @@ func (s *ExportService) streamChunksToFiles(ctx context.Context, exportUUID, exp
 		if len(expectedChunks) == 0 && len(chunks) > 0 {
 			expectedChunks = make([]int, len(chunks))
 			copy(expectedChunks, chunks)
+			s.logger.Info("Expected chunks identified", "count", len(expectedChunks))
+		}
+
+		// If still in QUEUED status and no chunks available, wait and continue
+		if status.Status == "QUEUED" && len(chunks) == 0 {
+			s.logger.Debug("Export still queued, waiting for chunks to become available", "export_uuid", exportUUID)
+			time.Sleep(statusCheckInterval)
+			continue
 		}
 
 		// Find chunks that need to be downloaded
@@ -282,11 +327,12 @@ func (s *ExportService) streamChunksToFiles(ctx context.Context, exportUUID, exp
 
 		// Check if all chunks are downloaded
 		if len(expectedChunks) > 0 && len(downloaded) >= len(expectedChunks) {
+			s.logger.Info("All chunks downloaded", "total_chunks", len(expectedChunks), "downloaded", len(downloaded))
 			break
 		}
 
 		// Wait before next iteration
-		time.Sleep(2 * time.Second)
+		time.Sleep(statusCheckInterval)
 	}
 
 	// Finalize current file
@@ -303,7 +349,8 @@ func (s *ExportService) streamChunksToFiles(ctx context.Context, exportUUID, exp
 
 	s.logger.Info("Chunk processing completed",
 		"total_records", totalRecordsWritten,
-		"files_created", result.FileCount)
+		"files_created", result.FileCount,
+		"duration", time.Since(startTime))
 
 	return result, nil
 }

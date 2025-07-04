@@ -97,6 +97,7 @@ validate_config:
 extract_tenable_data:
   stage: extract
   image: golang:1.21-alpine
+  timeout: 60 minutes
   before_script:
     - apk add --no-cache git ca-certificates curl
     - go mod download
