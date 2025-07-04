@@ -145,11 +145,34 @@ extract_tenable_data:
     - |
       for file in $TENABLE_DATA_DIR/*.ndjson; do
         echo "Validating $file..."
-        if ! jq empty "$file" 2>/dev/null; then
-          echo "❌ Invalid JSON in $file"
+        
+        # Check if file is empty
+        if [ ! -s "$file" ]; then
+          echo "❌ File $file is empty"
           exit 1
         fi
-        echo "✅ $file is valid JSON"
+        
+        # Check if file has content
+        file_size=$(wc -c < "$file")
+        if [ $file_size -eq 0 ]; then
+          echo "❌ File $file has no content"
+          exit 1
+        fi
+        
+        # Validate each line as JSON
+        line_number=0
+        while IFS= read -r line; do
+          line_number=$((line_number + 1))
+          if [ -n "$line" ]; then
+            if ! echo "$line" | jq empty 2>/dev/null; then
+              echo "❌ Invalid JSON in $file at line $line_number"
+              echo "❌ Line content: $line"
+              exit 1
+            fi
+          fi
+        done < "$file"
+        
+        echo "✅ $file is valid JSON ($line_number lines)"
       done
   artifacts:
     paths:

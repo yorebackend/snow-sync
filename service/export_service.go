@@ -364,28 +364,33 @@ func (s *ExportService) processRecordsBatch(ctx context.Context, records interfa
 	var jsonLines []string
 	switch v := records.(type) {
 	case []model.Asset:
-		for _, asset := range v {
+		s.logger.Info("Processing asset batch", "count", len(v))
+		for i, asset := range v {
 			// Add metadata
 			asset.SourceTool = "tenable-go"
 			asset.SourceType = "asset"
 			asset.ExportUUID = fmt.Sprintf("%d", time.Now().Unix())
 			asset.Timestamp = time.Now().UTC().Format(time.RFC3339)
 
-			// Filter by timestamp if needed
-			parsedUpdatedAt, err := time.Parse(time.RFC3339, asset.UpdatedAt)
-			if err != nil {
-				s.logger.Error("Failed to parse asset.UpdatedAt", "value", asset.UpdatedAt, "error", err)
-				continue
+			// For now, include all assets without timestamp filtering to debug the issue
+			// TODO: Re-enable timestamp filtering once we understand the JSON issue
+			shouldInclude := true
+
+			// Debug logging for first few assets
+			if i < 3 {
+				s.logger.Debug("Processing asset", "index", i, "id", asset.ID, "updated_at", asset.UpdatedAt, "should_include", shouldInclude)
 			}
-			if parsedUpdatedAt.Unix() >= timestamp {
+
+			if shouldInclude {
 				jsonData, err := json.Marshal(asset)
 				if err != nil {
-					s.logger.Error("Failed to marshal asset", "error", err)
+					s.logger.Error("Failed to marshal asset", "asset_id", asset.ID, "error", err)
 					continue
 				}
 				jsonLines = append(jsonLines, string(jsonData))
 			}
 		}
+		s.logger.Info("Asset processing complete", "total_assets", len(v), "json_lines_generated", len(jsonLines))
 	case []model.Vulnerability:
 		for _, vuln := range v {
 			// Add metadata
@@ -404,6 +409,7 @@ func (s *ExportService) processRecordsBatch(ctx context.Context, records interfa
 	}
 
 	// Write JSON lines to file
+	s.logger.Debug("Writing JSON lines to file", "count", len(jsonLines))
 	for _, line := range jsonLines {
 		if _, err := file.WriteString(line + "\n"); err != nil {
 			return fmt.Errorf("failed to write to file: %w", err)
