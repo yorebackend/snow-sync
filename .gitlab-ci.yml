@@ -23,7 +23,7 @@ validate_config:
     - prd
     - us-west-2
 
-# Extract Tenable data
+# Extract Tenable data (both assets and vulnerabilities)
 extract_tenable_data:
   stage: extract
   image: golang:1.21
@@ -34,7 +34,50 @@ extract_tenable_data:
   script:
     - bash automation/scripts/extract_and_validate.sh
     - bash automation/scripts/setup_snowflake_upload.sh
-    - bash automation/scripts/run_snowflake_copy.sh
+    - bash automation/scripts/test_python_env.sh
+    - source /tmp/venv/bin/activate && bash automation/scripts/run_snowflake_copy.sh
+  tags:
+    - aws
+    - prd
+    - us-west-2
+
+# Extract and upload assets only
+extract_assets_only:
+  stage: extract
+  image: golang:1.21
+  timeout: 60 minutes
+  when: manual
+  allow_failure: true
+  before_script:
+    - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
+    - go mod download
+  script:
+    - echo "📊 Extracting and uploading assets only..."
+    - bash automation/scripts/extract_and_validate.sh
+    - bash automation/scripts/setup_snowflake_upload.sh
+    - bash automation/scripts/test_python_env.sh
+    - source /tmp/venv/bin/activate && bash automation/scripts/run_snowflake_copy.sh --assets-only
+  tags:
+    - aws
+    - prd
+    - us-west-2
+
+# Extract and upload vulnerabilities only
+extract_vulnerabilities_only:
+  stage: extract
+  image: golang:1.21
+  timeout: 60 minutes
+  when: manual
+  allow_failure: true
+  before_script:
+    - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
+    - go mod download
+  script:
+    - echo "🔍 Extracting and uploading vulnerabilities only..."
+    - bash automation/scripts/extract_and_validate.sh
+    - bash automation/scripts/setup_snowflake_upload.sh
+    - bash automation/scripts/test_python_env.sh
+    - source /tmp/venv/bin/activate && bash automation/scripts/run_snowflake_copy.sh --vulnerabilities-only
   tags:
     - aws
     - prd
