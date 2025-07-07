@@ -18,6 +18,10 @@ if [ ! -f "automation/scripts/upload_to_snowflake.py" ]; then
     exit 1
 fi
 
+# Control which data types to upload (default to both if not specified)
+UPLOAD_ASSETS=${UPLOAD_ASSETS:-"true"}
+UPLOAD_VULNERABILITIES=${UPLOAD_VULNERABILITIES:-"true"}
+
 # Parse command line arguments
 UPLOAD_ASSETS_ONLY=false
 UPLOAD_VULNS_ONLY=false
@@ -27,10 +31,14 @@ while [[ $# -gt 0 ]]; do
     case $1 in
         --assets-only)
             UPLOAD_ASSETS_ONLY=true
+            UPLOAD_ASSETS="true"
+            UPLOAD_VULNERABILITIES="false"
             shift
             ;;
         --vulnerabilities-only|--vulns-only)
             UPLOAD_VULNS_ONLY=true
+            UPLOAD_ASSETS="false"
+            UPLOAD_VULNERABILITIES="true"
             shift
             ;;
         --file)
@@ -51,25 +59,37 @@ if [ "$UPLOAD_ASSETS_ONLY" = true ] && [ "$UPLOAD_VULNS_ONLY" = true ]; then
     exit 1
 fi
 
+# Determine which Python to use (virtual environment if available, otherwise system)
+if [ -f "/tmp/venv/bin/python3" ]; then
+    PYTHON_CMD="/tmp/venv/bin/python3"
+    echo "Using Python from virtual environment: $PYTHON_CMD"
+elif [ -f "/tmp/venv/bin/python" ]; then
+    PYTHON_CMD="/tmp/venv/bin/python"
+    echo "Using Python from virtual environment: $PYTHON_CMD"
+else
+    PYTHON_CMD="python3"
+    echo "Using system Python: $PYTHON_CMD"
+fi
+
 # Build Python command with appropriate arguments
-PYTHON_CMD="python3 automation/scripts/upload_to_snowflake.py"
+PYTHON_SCRIPT="$PYTHON_CMD automation/scripts/upload_to_snowflake.py"
 
 if [ -n "$SINGLE_FILE" ]; then
     # Single file mode
     echo "Processing single file: $SINGLE_FILE"
-    $PYTHON_CMD "$SINGLE_FILE"
-elif [ "$UPLOAD_ASSETS_ONLY" = true ]; then
+    $PYTHON_SCRIPT "$SINGLE_FILE"
+elif [ "$UPLOAD_ASSETS_ONLY" = true ] || [ "$UPLOAD_ASSETS" = "true" ] && [ "$UPLOAD_VULNERABILITIES" = "false" ]; then
     # Assets only mode
     echo "Uploading assets only..."
-    $PYTHON_CMD --assets-only
-elif [ "$UPLOAD_VULNS_ONLY" = true ]; then
+    $PYTHON_SCRIPT --assets-only
+elif [ "$UPLOAD_VULNS_ONLY" = true ] || [ "$UPLOAD_ASSETS" = "false" ] && [ "$UPLOAD_VULNERABILITIES" = "true" ]; then
     # Vulnerabilities only mode
     echo "Uploading vulnerabilities only..."
-    $PYTHON_CMD --vulnerabilities-only
+    $PYTHON_SCRIPT --vulnerabilities-only
 else
     # Default: upload both assets and vulnerabilities
     echo "Uploading both assets and vulnerabilities..."
-    $PYTHON_CMD
+    $PYTHON_SCRIPT
 fi
 
 echo "Tenable Snowflake copy completed!" 
