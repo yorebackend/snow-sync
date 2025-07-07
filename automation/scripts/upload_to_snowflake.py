@@ -14,23 +14,8 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cryptography.hazmat.primitives import serialization
 
 
-def copy_file_to_snowflake(file_path, stage_name=None, table_name=None):
-    """Copy a single NDJSON file to Snowflake stage"""
-    print(f"Copying {file_path} to Snowflake...")
-    
-    # Determine stage and table if not provided
-    if stage_name is None:
-        file_type = get_file_type(os.path.basename(file_path))
-        if file_type == 'assets':
-            stage_name = os.environ.get('SNOWFLAKE_STAGE_ASSETS', 'TENABLE_ASSET_STAGE')
-            table_name = os.environ.get('SNOWFLAKE_TABLE_ASSETS', 'TENABLE_ASSET_DATA')
-        elif file_type == 'vulnerabilities':
-            stage_name = os.environ.get('SNOWFLAKE_STAGE_VULNERABILITIES', 'TENABLE_VULNERABILITY_STAGE')
-            table_name = os.environ.get('SNOWFLAKE_TABLE_VULNERABILITIES', 'TENABLE_VULNERABILITY_DATA')
-        else:
-            stage_name = 'TENABLE_DATA_STAGE'
-            table_name = None
-    
+def get_snowflake_connection():
+    """Create and return a Snowflake connection with proper authentication"""
     # Get passphrase (try base64 encoded first, then plain text)
     passphrase = ''
     if 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64' in os.environ:
@@ -67,7 +52,7 @@ def copy_file_to_snowflake(file_path, stage_name=None, table_name=None):
     private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
 
     # Connect to Snowflake
-    conn = snowflake.connector.connect(
+    return snowflake.connector.connect(
         user=os.environ['SNOWFLAKE_USER'],
         account=os.environ['SNOWFLAKE_ACCOUNT'],
         role=os.environ['SNOWFLAKE_ROLE'],
@@ -76,8 +61,15 @@ def copy_file_to_snowflake(file_path, stage_name=None, table_name=None):
         schema=os.environ['SNOWFLAKE_SCHEMA'],
         private_key=private_key_b64_der
     )
+
+
+def copy_file_to_snowflake(file_path, stage_name, table_name):
+    """Copy a single NDJSON file to Snowflake stage and table"""
+    print(f"Copying {file_path} to Snowflake...")
     
+    conn = get_snowflake_connection()
     cs = conn.cursor()
+    
     try:
         # Step 0: Ensure warehouse is active
         warehouse = os.environ['SNOWFLAKE_WAREHOUSE']
@@ -92,18 +84,141 @@ def copy_file_to_snowflake(file_path, stage_name=None, table_name=None):
         cs.execute(put_sql)
         print('PUT command executed successfully!')
         
-        # Step 2: Copy from stage to table (if table name is provided)
-        if table_name:
-            copy_sql = f"COPY INTO {table_name} FROM @{stage_name}/{os.path.basename(file_path)} FILE_FORMAT=(TYPE=JSON) ON_ERROR='CONTINUE';"
-            print('Executing COPY command:', copy_sql)
-            cs.execute(copy_sql)
-            print('COPY command executed successfully!')
-        else:
-            print('Skipping COPY command - no table name specified')
+        # Step 2: Copy from stage to table
+        copy_sql = f"COPY INTO {table_name} FROM @{stage_name}/{os.path.basename(file_path)} FILE_FORMAT=(TYPE=JSON) ON_ERROR='CONTINUE';"
+        print('Executing COPY command:', copy_sql)
+        cs.execute(copy_sql)
+        print('COPY command executed successfully!')
         
     finally:
         cs.close()
         conn.close()
+
+
+def upload_assets(data_dir='data'):
+    """Upload all asset files to Snowflake"""
+    print(f"\n{'='*60}")
+    print("📊 UPLOADING ASSETS TO SNOWFLAKE")
+    print(f"{'='*60}")
+    
+    # Configuration for assets
+    stage_name = os.environ.get('SNOWFLAKE_STAGE_ASSETS', 'TENABLE_ASSET_STAGE')
+    table_name = os.environ.get('SNOWFLAKE_TABLE_ASSETS', 'TENABLE_ASSET_DATA')
+    
+    # Find all asset files
+    asset_files = glob.glob(f"{data_dir}/*assets*.ndjson")
+    
+    if not asset_files:
+        print("⚠️ No asset files found to upload.")
+        return {'files': 0, 'records': 0}
+    
+    print(f"🔍 Found {len(asset_files)} asset files:")
+    for file in asset_files:
+        print(f"  - {file}")
+    
+    # Process each asset file
+    upload_stats = {'files': 0, 'records': 0}
+    
+    for file_path in asset_files:
+        filename = os.path.basename(file_path)
+        print(f"\n📄 Processing asset file: {filename}")
+        
+        try:
+            # Copy file to Snowflake
+            copy_file_to_snowflake(file_path, stage_name, table_name)
+            
+            # Update stats
+            with open(file_path, 'r') as f:
+                record_count = sum(1 for line in f)
+            upload_stats['files'] += 1
+            upload_stats['records'] += record_count
+            
+            print(f"✅ Successfully processed asset file: {filename}")
+            
+        except Exception as e:
+            print(f"❌ Failed to process asset file {filename}: {e}")
+            continue
+    
+    print(f"\n📊 Asset upload summary: {upload_stats['files']} files, {upload_stats['records']:,} records")
+    return upload_stats
+
+
+def upload_vulnerabilities(data_dir='data'):
+    """Upload all vulnerability files to Snowflake"""
+    print(f"\n{'='*60}")
+    print("🔍 UPLOADING VULNERABILITIES TO SNOWFLAKE")
+    print(f"{'='*60}")
+    
+    # Configuration for vulnerabilities
+    stage_name = os.environ.get('SNOWFLAKE_STAGE_VULNERABILITIES', 'TENABLE_VULNERABILITY_STAGE')
+    table_name = os.environ.get('SNOWFLAKE_TABLE_VULNERABILITIES', 'TENABLE_VULNERABILITY_DATA')
+    
+    # Find all vulnerability files
+    vuln_files = glob.glob(f"{data_dir}/*vulnerabilities*.ndjson")
+    
+    if not vuln_files:
+        print("⚠️ No vulnerability files found to upload.")
+        return {'files': 0, 'records': 0}
+    
+    print(f"🔍 Found {len(vuln_files)} vulnerability files:")
+    for file in vuln_files:
+        print(f"  - {file}")
+    
+    # Process each vulnerability file
+    upload_stats = {'files': 0, 'records': 0}
+    
+    for file_path in vuln_files:
+        filename = os.path.basename(file_path)
+        print(f"\n📄 Processing vulnerability file: {filename}")
+        
+        try:
+            # Copy file to Snowflake
+            copy_file_to_snowflake(file_path, stage_name, table_name)
+            
+            # Update stats
+            with open(file_path, 'r') as f:
+                record_count = sum(1 for line in f)
+            upload_stats['files'] += 1
+            upload_stats['records'] += record_count
+            
+            print(f"✅ Successfully processed vulnerability file: {filename}")
+            
+        except Exception as e:
+            print(f"❌ Failed to process vulnerability file {filename}: {e}")
+            continue
+    
+    print(f"\n📊 Vulnerability upload summary: {upload_stats['files']} files, {upload_stats['records']:,} records")
+    return upload_stats
+
+
+def upload_single_file(file_path):
+    """Upload a single file to Snowflake (legacy function for backward compatibility)"""
+    print(f"Uploading single file: {file_path}")
+    
+    if not os.path.exists(file_path):
+        print(f"Error: File {file_path} does not exist")
+        sys.exit(1)
+    
+    filename = os.path.basename(file_path)
+    file_type = get_file_type(filename)
+    
+    # Determine stage and table based on file type
+    if file_type == 'assets':
+        stage_name = os.environ.get('SNOWFLAKE_STAGE_ASSETS', 'TENABLE_ASSET_STAGE')
+        table_name = os.environ.get('SNOWFLAKE_TABLE_ASSETS', 'TENABLE_ASSET_DATA')
+    elif file_type == 'vulnerabilities':
+        stage_name = os.environ.get('SNOWFLAKE_STAGE_VULNERABILITIES', 'TENABLE_VULNERABILITY_STAGE')
+        table_name = os.environ.get('SNOWFLAKE_TABLE_VULNERABILITIES', 'TENABLE_VULNERABILITY_DATA')
+    else:
+        print(f"Warning: Unknown file type for {filename}")
+        return
+    
+    try:
+        copy_file_to_snowflake(file_path, stage_name, table_name)
+        print(f"✅ Successfully copied {file_path} to Snowflake")
+    except Exception as e:
+        print(f"Error copying file {file_path}: {e}")
+        sys.exit(1)
 
 
 def get_file_type(filename):
@@ -118,100 +233,39 @@ def get_file_type(filename):
 
 def main():
     """Main function to process NDJSON files and upload to Snowflake"""
-    # Configuration
-    stages = {
-        'assets': os.environ.get('SNOWFLAKE_STAGE_ASSETS', 'TENABLE_ASSET_STAGE'),
-        'vulnerabilities': os.environ.get('SNOWFLAKE_STAGE_VULNERABILITIES', 'TENABLE_VULNERABILITY_STAGE')
-    }
-    
-    tables = {
-        'assets': os.environ.get('SNOWFLAKE_TABLE_ASSETS', 'TENABLE_ASSET_DATA'),
-        'vulnerabilities': os.environ.get('SNOWFLAKE_TABLE_VULNERABILITIES', 'TENABLE_VULNERABILITY_DATA')
-    }
-    
     data_dir = os.environ.get('TENABLE_DATA_DIR', 'data')
     
-    # Check if specific file path is provided as argument
+    # Check command line arguments
     if len(sys.argv) == 2:
-        # Single file mode (like Bitsight script)
-        file_path = sys.argv[1]
-        if not os.path.exists(file_path):
-            print(f"Error: File {file_path} does not exist")
-            sys.exit(1)
-        
-        filename = os.path.basename(file_path)
-        file_type = get_file_type(filename)
-        
-        if file_type == 'unknown':
-            print(f"Warning: Unknown file type for {filename}, using default stage")
-            stage_name = 'TENABLE_DATA_STAGE'
-            table_name = None
-        else:
-            stage_name = stages[file_type]
-            table_name = tables[file_type]
-        
-        try:
-            copy_file_to_snowflake(file_path, stage_name, table_name)
-            print(f"✅ Successfully copied {file_path} to Snowflake")
-        except Exception as e:
-            print(f"Error copying file {file_path}: {e}")
-            sys.exit(1)
+        # Single file mode
+        upload_single_file(sys.argv[1])
+        return
     
+    # Check for specific data type flags
+    upload_assets_only = '--assets-only' in sys.argv
+    upload_vulns_only = '--vulnerabilities-only' in sys.argv or '--vulns-only' in sys.argv
+    
+    if upload_assets_only:
+        print("🚀 Uploading assets only...")
+        upload_assets(data_dir)
+    elif upload_vulns_only:
+        print("🚀 Uploading vulnerabilities only...")
+        upload_vulnerabilities(data_dir)
     else:
-        # Batch mode - process all files in data directory
-        files = glob.glob(f"{data_dir}/*.ndjson")
-
-        if not files:
-            print("⚠️ No .ndjson files found to upload.")
-            return
-
-        print(f"🔍 Found {len(files)} files to process:")
-        for file in files:
-            print(f"  - {file}")
-
-        # Process each file
-        upload_stats = {
-            'assets': {'files': 0, 'records': 0},
-            'vulnerabilities': {'files': 0, 'records': 0}
-        }
+        # Default: upload both assets and vulnerabilities
+        print("🚀 Uploading both assets and vulnerabilities...")
+        asset_stats = upload_assets(data_dir)
+        vuln_stats = upload_vulnerabilities(data_dir)
         
-        for file_path in files:
-            filename = os.path.basename(file_path)
-            file_type = get_file_type(filename)
-            
-            if file_type == 'unknown':
-                print(f"⚠️ Skipping unknown file type: {filename}")
-                continue
-            
-            print(f"\n{'='*60}")
-            print(f"📄 Processing {file_type}: {filename}")
-            print(f"{'='*60}")
-            
-            stage_name = stages[file_type]
-            table_name = tables[file_type]
-            
-            try:
-                # Copy file to Snowflake
-                copy_file_to_snowflake(file_path, stage_name, table_name)
-                
-                # Update stats
-                with open(file_path, 'r') as f:
-                    record_count = sum(1 for line in f)
-                upload_stats[file_type]['files'] += 1
-                upload_stats[file_type]['records'] += record_count
-                
-                print(f"✅ Successfully processed {file_type} file")
-                
-            except Exception as e:
-                print(f"❌ Failed to process {file_type} file: {e}")
-                continue
-        
-        # Print summary
+        # Print overall summary
         print(f"\n{'='*60}")
-        print("📊 UPLOAD SUMMARY")
+        print("📊 OVERALL UPLOAD SUMMARY")
         print(f"{'='*60}")
-        for data_type, stats in upload_stats.items():
-            print(f"📁 {data_type.capitalize()}: {stats['files']} files, {stats['records']:,} records")
+        print(f"📁 Assets: {asset_stats['files']} files, {asset_stats['records']:,} records")
+        print(f"🔍 Vulnerabilities: {vuln_stats['files']} files, {vuln_stats['records']:,} records")
+        total_files = asset_stats['files'] + vuln_stats['files']
+        total_records = asset_stats['records'] + vuln_stats['records']
+        print(f"📈 Total: {total_files} files, {total_records:,} records")
         print(f"{'='*60}")
         
         print("\n✅ All files processed successfully.")

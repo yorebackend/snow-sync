@@ -15,77 +15,9 @@ validate_config:
   stage: validate
   image: alpine:latest
   before_script:
-    - apk add --no-cache curl jq
+    - apk add --no-cache curl jq bash
   script:
-    - echo "🔍 Validating environment configuration..."
-    - |
-      # Check required environment variables
-      missing_vars=""
-      
-      # Check each required variable
-      if [ -z "$TENABLE_ACCESS_KEY" ]; then
-        missing_vars="$missing_vars TENABLE_ACCESS_KEY"
-      fi
-      
-      if [ -z "$TENABLE_SECRET_KEY" ]; then
-        missing_vars="$missing_vars TENABLE_SECRET_KEY"
-      fi
-      
-      if [ -z "$SNOWFLAKE_ACCOUNT" ]; then
-        missing_vars="$missing_vars SNOWFLAKE_ACCOUNT"
-      fi
-      
-      if [ -z "$SNOWFLAKE_USER" ]; then
-        missing_vars="$missing_vars SNOWFLAKE_USER"
-      fi
-      
-      if [ -z "$SNOWFLAKE_ROLE" ]; then
-        missing_vars="$missing_vars SNOWFLAKE_ROLE"
-      fi
-      
-      if [ -z "$SNOWFLAKE_WAREHOUSE" ]; then
-        missing_vars="$missing_vars SNOWFLAKE_WAREHOUSE"
-      fi
-      
-      if [ -z "$SNOWFLAKE_DATABASE" ]; then
-        missing_vars="$missing_vars SNOWFLAKE_DATABASE"
-      fi
-      
-      if [ -z "$SNOWFLAKE_SCHEMA" ]; then
-        missing_vars="$missing_vars SNOWFLAKE_SCHEMA"
-      fi
-      
-      if [ -z "$SNOWFLAKE_PRIVATE_KEY_BASE64" ]; then
-        missing_vars="$missing_vars SNOWFLAKE_PRIVATE_KEY_BASE64"
-      fi
-      
-      if [ -n "$missing_vars" ]; then
-        echo "❌ Missing required environment variables:$missing_vars"
-        exit 1
-      fi
-      
-      echo "✅ All required environment variables are set"
-      
-      # Validate base64 encoded private key
-      if ! echo "$SNOWFLAKE_PRIVATE_KEY_BASE64" | base64 -d > /dev/null 2>&1; then
-        echo "❌ SNOWFLAKE_PRIVATE_KEY_BASE64 is not valid base64"
-        exit 1
-      fi
-      
-      echo "✅ Base64 encoded private key is valid"
-      
-      # Test Tenable API connectivity
-      echo "🔍 Testing Tenable API connectivity..."
-      response=$(curl -s -o /dev/null -w "%{http_code}" \
-        -H "X-ApiKeys: accessKey=$TENABLE_ACCESS_KEY; secretKey=$TENABLE_SECRET_KEY" \
-        "https://cloud.tenable.com/assets")
-      
-      if [ "$response" = "200" ]; then
-        echo "✅ Tenable API connectivity test passed"
-      else
-        echo "❌ Tenable API connectivity test failed (HTTP $response)"
-        exit 1
-      fi
+    - bash automation/scripts/validate_environment.sh
   tags:
     - aws
     - prd
@@ -100,120 +32,20 @@ extract_tenable_data:
     - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
     - go mod download
   script:
-    - echo "🔨 Building Tenable data extraction application..."
-    - go build -o tenable-data-ingestion main.go
-    
-    - echo "📁 Creating data directory..."
-    - mkdir -p $TENABLE_DATA_DIR
-    
-    - echo "🚀 Starting Tenable data extraction..."
-    
-    # Extract assets
-    - echo "📊 Extracting asset data..."
-    - ./tenable-data-ingestion -type=assets -days_ago=1 -output=$TENABLE_DATA_DIR -batch_size=1000 -verbose=true
-    
-    # Extract vulnerabilities
-    - echo "🔍 Extracting vulnerability data..."
-    - ./tenable-data-ingestion -type=vulnerabilities -days_ago=1 -output=$TENABLE_DATA_DIR -batch_size=1000 -verbose=true
-    
-    - echo "✅ Data extraction completed"
-    
-    # Validate extracted files
-    - echo "🔍 Validating extracted files..."
-    - |
-      asset_files=$(find $TENABLE_DATA_DIR -name "*assets*.ndjson" | wc -l)
-      vuln_files=$(find $TENABLE_DATA_DIR -name "*vulnerabilities*.ndjson" | wc -l)
-      
-      echo "Found $asset_files asset files and $vuln_files vulnerability files"
-      
-      if [ $asset_files -eq 0 ]; then
-        echo "❌ No asset files found"
-        exit 1
-      fi
-      
-      if [ $vuln_files -eq 0 ]; then
-        echo "❌ No vulnerability files found"
-        exit 1
-      fi
-      
-      echo "✅ File validation passed"
-    
-    # Skip JSON validation - data is already in correct format for Snowflake
-    - echo "✅ Skipping JSON validation - proceeding with data upload"
-    
-    # Transform and validate data (in same job to avoid artifact issues)
-    - echo "🔄 Transforming and validating data..."
-    
-    # Count records in each file
-    - echo "📊 Data summary:"
-    - |
-      total_assets=0
-      total_vulns=0
-      
-      for file in $TENABLE_DATA_DIR/*assets*.ndjson; do
-        if [ -f "$file" ]; then
-          count=$(wc -l < "$file")
-          size=$(du -h "$file" | cut -f1)
-          echo "📁 $file: $count records, $size"
-          total_assets=$((total_assets + count))
-        fi
-      done
-      
-      for file in $TENABLE_DATA_DIR/*vulnerabilities*.ndjson; do
-        if [ -f "$file" ]; then
-          count=$(wc -l < "$file")
-          size=$(du -h "$file" | cut -f1)
-          echo "📁 $file: $count records, $size"
-          total_vulns=$((total_vulns + count))
-        fi
-      done
-      
-      echo "📈 Total: $total_assets assets, $total_vulns vulnerabilities"
-      
-      # Validate minimum data requirements
-      if [ $total_assets -lt 100 ]; then
-        echo "⚠️ Warning: Very few assets extracted ($total_assets)"
-      fi
-      
-      if [ $total_vulns -lt 1000 ]; then
-        echo "⚠️ Warning: Very few vulnerabilities extracted ($total_vulns)"
-      fi
-    
-    - echo "✅ Data transformation and validation completed"
-    
-    # Upload to Snowflake (in same job to avoid artifact issues)
-    - echo "📄 Uploading data to Snowflake..."
-    - |
-      # Create virtual environment for Python dependencies
-      python3 -m venv /tmp/venv
-      . /tmp/venv/bin/activate
-      
-      # Install Python dependencies for Snowflake upload
-      pip install snowflake-connector-python cryptography
-      
-      # List files to be uploaded
-      echo "📁 Files to upload:"
-      ls -la $TENABLE_DATA_DIR/*.ndjson
-      
-      # Upload all files to Snowflake
-      bash automation/scripts/run_snowflake_copy.sh
-    
-    - echo "✅ Upload completed successfully"
+    - bash automation/scripts/extract_and_validate.sh
+    - bash automation/scripts/setup_snowflake_upload.sh
+    - bash automation/scripts/run_snowflake_copy.sh
   tags:
     - aws
     - prd
     - us-west-2
-
-
 
 # Verify upload success
 verify_upload:
   stage: verify
   image: python:3.11-slim
   before_script:
-    - apt-get update && apt-get install -y gcc libffi-dev libssl-dev build-essential python3-dev
-    - pip install --upgrade pip
-    - pip install snowflake-connector-python cryptography
+    - bash automation/scripts/setup_verification.sh
   script:
     - echo "🔍 Verifying Snowflake upload..."
     - python3 automation/scripts/verify_snowflake_upload.py
