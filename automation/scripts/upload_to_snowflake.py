@@ -66,7 +66,7 @@ def copy_file_to_snowflake(file_path):
         print('PUT command executed successfully!')
         
         # Step 2: Copy from stage to table (optional - uncomment if you have a target table)
-        copy_sql = f"COPY INTO tenable_findings FROM @TENABLE_ASSET_STAGE/{os.path.basename(file_path)} FILE_FORMAT=(TYPE=JSON) ON_ERROR='CONTINUE';"
+        copy_sql = f"COPY INTO tenable_asset_data FROM @TENABLE_ASSET_STAGE/{os.path.basename(file_path)} FILE_FORMAT=(TYPE=JSON) ON_ERROR='CONTINUE';"
         print('Executing COPY command:', copy_sql)
         cs.execute(copy_sql)
         print('COPY command executed successfully!')
