@@ -235,15 +235,21 @@ def main():
     """Main function to process NDJSON files and upload to Snowflake"""
     data_dir = os.environ.get('TENABLE_DATA_DIR', 'data')
     
-    # Check command line arguments
-    if len(sys.argv) == 2:
-        # Single file mode
-        upload_single_file(sys.argv[1])
-        return
+    # Debug: Print command line arguments
+    print(f"🔍 Command line arguments: {sys.argv}")
     
-    # Check for specific data type flags
+    # Check for specific data type flags first
     upload_assets_only = '--assets-only' in sys.argv
     upload_vulns_only = '--vulnerabilities-only' in sys.argv or '--vulns-only' in sys.argv
+    
+    print(f"🔍 Flags detected - Assets only: {upload_assets_only}, Vulnerabilities only: {upload_vulns_only}")
+    
+    # Check command line arguments (single file mode)
+    if len(sys.argv) == 2 and not upload_assets_only and not upload_vulns_only:
+        # Single file mode (only if not a flag)
+        print(f"📄 Single file mode detected: {sys.argv[1]}")
+        upload_single_file(sys.argv[1])
+        return
     
     if upload_assets_only:
         print("🚀 Uploading assets only...")

@@ -74,6 +74,14 @@ fi
 # Build Python command with appropriate arguments
 PYTHON_SCRIPT="$PYTHON_CMD automation/scripts/upload_to_snowflake.py"
 
+# Debug: Print variables
+echo "🔍 Debug info:"
+echo "  SINGLE_FILE: '$SINGLE_FILE'"
+echo "  UPLOAD_ASSETS_ONLY: '$UPLOAD_ASSETS_ONLY'"
+echo "  UPLOAD_VULNS_ONLY: '$UPLOAD_VULNS_ONLY'"
+echo "  UPLOAD_ASSETS: '$UPLOAD_ASSETS'"
+echo "  UPLOAD_VULNERABILITIES: '$UPLOAD_VULNERABILITIES'"
+
 if [ -n "$SINGLE_FILE" ]; then
     # Single file mode
     echo "Processing single file: $SINGLE_FILE"
