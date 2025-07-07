@@ -14,25 +14,45 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cryptography.hazmat.primitives import serialization
 
 
-def copy_file_to_snowflake(file_path):
+def copy_file_to_snowflake(file_path, stage_name=None, table_name=None):
     """Copy a single NDJSON file to Snowflake stage"""
     print(f"Copying {file_path} to Snowflake...")
     
-    # Decode base64-encoded passphrase
-    passphrase_var = 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64'
-    if passphrase_var in os.environ:
-        passphrase_b64 = os.environ[passphrase_var]
+    # Determine stage and table if not provided
+    if stage_name is None:
+        file_type = get_file_type(os.path.basename(file_path))
+        if file_type == 'assets':
+            stage_name = os.environ.get('SNOWFLAKE_STAGE_ASSETS', 'TENABLE_ASSET_STAGE')
+            table_name = os.environ.get('SNOWFLAKE_TABLE_ASSETS', 'TENABLE_ASSET_DATA')
+        elif file_type == 'vulnerabilities':
+            stage_name = os.environ.get('SNOWFLAKE_STAGE_VULNERABILITIES', 'TENABLE_VULNERABILITY_STAGE')
+            table_name = os.environ.get('SNOWFLAKE_TABLE_VULNERABILITIES', 'TENABLE_VULNERABILITY_DATA')
+        else:
+            stage_name = 'TENABLE_DATA_STAGE'
+            table_name = None
+    
+    # Get passphrase (try base64 encoded first, then plain text)
+    passphrase = ''
+    if 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64' in os.environ:
+        passphrase_b64 = os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64']
         passphrase = base64.b64decode(passphrase_b64).decode('utf-8')
-    else:
-        passphrase = ''
+    elif 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE' in os.environ:
+        passphrase = os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE']
 
-    # Decode base64-encoded private key
-    private_key_var = 'SNOWFLAKE_PRIVATE_KEY_BASE64'
-    if private_key_var in os.environ:
-        private_key_b64 = os.environ[private_key_var]
+    # Get private key (try base64 encoded first, then file path)
+    private_key_pem = None
+    if 'SNOWFLAKE_PRIVATE_KEY_BASE64' in os.environ:
+        private_key_b64 = os.environ['SNOWFLAKE_PRIVATE_KEY_BASE64']
         private_key_pem = base64.b64decode(private_key_b64).decode('utf-8')
+    elif 'SNOWFLAKE_PRIVATE_KEY_PATH' in os.environ:
+        private_key_path = os.environ['SNOWFLAKE_PRIVATE_KEY_PATH']
+        if os.path.exists(private_key_path):
+            with open(private_key_path, 'r') as f:
+                private_key_pem = f.read()
+        else:
+            raise ValueError(f'Private key file not found: {private_key_path}')
     else:
-        raise ValueError('SNOWFLAKE_PRIVATE_KEY_BASE64 environment variable is required')
+        raise ValueError('Either SNOWFLAKE_PRIVATE_KEY_BASE64 or SNOWFLAKE_PRIVATE_KEY_PATH environment variable is required')
 
     # Decrypt and convert PEM to DER format
     key = load_pem_private_key(
@@ -59,17 +79,27 @@ def copy_file_to_snowflake(file_path):
     
     cs = conn.cursor()
     try:
+        # Step 0: Ensure warehouse is active
+        warehouse = os.environ['SNOWFLAKE_WAREHOUSE']
+        use_warehouse_sql = f"USE WAREHOUSE {warehouse};"
+        print('Executing USE WAREHOUSE command:', use_warehouse_sql)
+        cs.execute(use_warehouse_sql)
+        print('Warehouse activated successfully!')
+        
         # Step 1: Upload file to Snowflake stage using PUT command
-        put_sql = f"PUT file://{file_path} @TENABLE_ASSET_STAGE AUTO_COMPRESS=FALSE OVERWRITE=TRUE;"
+        put_sql = f"PUT file://{file_path} @{stage_name} AUTO_COMPRESS=FALSE OVERWRITE=TRUE;"
         print('Executing PUT command:', put_sql)
         cs.execute(put_sql)
         print('PUT command executed successfully!')
         
-        # Step 2: Copy from stage to table (optional - uncomment if you have a target table)
-        copy_sql = f"COPY INTO tenable_asset_data FROM @TENABLE_ASSET_STAGE/{os.path.basename(file_path)} FILE_FORMAT=(TYPE=JSON) ON_ERROR='CONTINUE';"
-        print('Executing COPY command:', copy_sql)
-        cs.execute(copy_sql)
-        print('COPY command executed successfully!')
+        # Step 2: Copy from stage to table (if table name is provided)
+        if table_name:
+            copy_sql = f"COPY INTO {table_name} FROM @{stage_name}/{os.path.basename(file_path)} FILE_FORMAT=(TYPE=JSON) ON_ERROR='CONTINUE';"
+            print('Executing COPY command:', copy_sql)
+            cs.execute(copy_sql)
+            print('COPY command executed successfully!')
+        else:
+            print('Skipping COPY command - no table name specified')
         
     finally:
         cs.close()
@@ -121,7 +151,7 @@ def main():
             table_name = tables[file_type]
         
         try:
-            copy_file_to_snowflake(file_path)
+            copy_file_to_snowflake(file_path, stage_name, table_name)
             print(f"✅ Successfully copied {file_path} to Snowflake")
         except Exception as e:
             print(f"Error copying file {file_path}: {e}")
@@ -162,7 +192,7 @@ def main():
             
             try:
                 # Copy file to Snowflake
-                copy_file_to_snowflake(file_path)
+                copy_file_to_snowflake(file_path, stage_name, table_name)
                 
                 # Update stats
                 with open(file_path, 'r') as f:
