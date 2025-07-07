@@ -104,17 +104,68 @@ func (dao *TenableDAO) StartVulnExport(since int64) (string, error) {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != 200 {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("export failed: %d %s", resp.StatusCode, string(bodyBytes))
+	if resp.StatusCode == 200 {
+		var exportResp model.ExportResponse
+		if err := json.NewDecoder(resp.Body).Decode(&exportResp); err != nil {
+			return "", fmt.Errorf("error decoding export response: %w", err)
+		}
+		dao.logger.Info("Vulnerability export started", "export_uuid", exportResp.ExportUUID)
+		return exportResp.ExportUUID, nil
 	}
 
-	var exportResp model.ExportResponse
-	if err := json.NewDecoder(resp.Body).Decode(&exportResp); err != nil {
-		return "", fmt.Errorf("error decoding export response: %w", err)
+	// Handle 409 conflict - export already in progress
+	if resp.StatusCode == 409 {
+		dao.logger.Info("Vulnerability export already in progress, extracting existing job ID")
+		bodyBytes, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return "", fmt.Errorf("error reading 409 response body: %w", err)
+		}
+
+		// Parse the JSON response to extract the active_job_id
+		var conflictResp struct {
+			ActiveJobID string `json:"active_job_id"`
+		}
+		if err := json.Unmarshal(bodyBytes, &conflictResp); err != nil {
+			dao.logger.Warn("Failed to parse 409 response JSON, trying regex fallback", "error", err)
+			// Fallback to regex extraction like in asset export
+			re := regexp.MustCompile(`"active_job_id":"([a-f0-9\-]+)"`)
+			matches := re.FindStringSubmatch(string(bodyBytes))
+			if len(matches) > 1 {
+				exportUUID := matches[1]
+				dao.logger.Info("Reused existing vulnerability export", "export_uuid", exportUUID)
+				return exportUUID, nil
+			}
+			return "", fmt.Errorf("could not extract active_job_id from 409 response")
+		}
+
+		if conflictResp.ActiveJobID != "" {
+			dao.logger.Info("Reused existing vulnerability export", "export_uuid", conflictResp.ActiveJobID)
+			dao.logger.Info("Note: The existing export may take some time to complete. The pipeline will wait for it to finish.")
+			return conflictResp.ActiveJobID, nil
+		}
+		return "", fmt.Errorf("active_job_id is empty in 409 response")
 	}
-	dao.logger.Info("Vulnerability export started", "export_uuid", exportResp.ExportUUID)
-	return exportResp.ExportUUID, nil
+
+	// Handle 429 rate limit (similar to asset export)
+	if resp.StatusCode == 429 {
+		dao.logger.Info("Export rate limited, reusing existing export")
+		bodyBytes, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return "", fmt.Errorf("error reading 429 response body: %w", err)
+		}
+
+		re := regexp.MustCompile(`job_uuid=([a-f0-9\-]+)`)
+		matches := re.FindStringSubmatch(string(bodyBytes))
+		if len(matches) > 1 {
+			exportUUID := matches[1]
+			dao.logger.Info("Reused existing vulnerability export", "export_uuid", exportUUID)
+			return exportUUID, nil
+		}
+		return "", fmt.Errorf("could not extract export_uuid from 429 response")
+	}
+
+	bodyBytes, _ := io.ReadAll(resp.Body)
+	return "", fmt.Errorf("export failed: %d %s", resp.StatusCode, string(bodyBytes))
 }
 
 // GetExportStatus gets the status of an export job
@@ -142,6 +193,43 @@ func (dao *TenableDAO) GetExportStatus(exportUUID string, exportType string) (*m
 	}
 
 	return &status, nil
+}
+
+// CheckExistingExports checks if there are any existing exports that can be reused
+func (dao *TenableDAO) CheckExistingExports(exportType string) ([]string, error) {
+	var endpoint string
+	if exportType == "assets" {
+		endpoint = "/assets/export"
+	} else {
+		endpoint = "/vulns/export"
+	}
+
+	resp, err := dao.makeRequest("GET", endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error checking existing exports: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("failed to check existing exports: %d", resp.StatusCode)
+	}
+
+	var exports []struct {
+		ExportUUID string `json:"export_uuid"`
+		Status     string `json:"status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&exports); err != nil {
+		return nil, fmt.Errorf("error decoding exports response: %w", err)
+	}
+
+	var activeExports []string
+	for _, export := range exports {
+		if export.Status == "QUEUED" || export.Status == "PROCESSING" {
+			activeExports = append(activeExports, export.ExportUUID)
+		}
+	}
+
+	return activeExports, nil
 }
 
 // DownloadAssetChunk downloads a specific chunk of asset data

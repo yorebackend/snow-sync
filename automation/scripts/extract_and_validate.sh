@@ -30,6 +30,12 @@ else
     echo "⏭️ Skipping asset extraction (EXTRACT_ASSETS=false)"
 fi
 
+# Add a small delay between exports to reduce API conflicts
+if [ "$EXTRACT_ASSETS" = "true" ] && [ "$EXTRACT_VULNERABILITIES" = "true" ]; then
+    echo "⏳ Waiting 30 seconds between exports to avoid API conflicts..."
+    sleep 30
+fi
+
 # Extract vulnerabilities if enabled
 if [ "$EXTRACT_VULNERABILITIES" = "true" ]; then
     echo "🔍 Extracting vulnerability data..."

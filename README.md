@@ -180,6 +180,54 @@ The service is designed to integrate with GitLab CI/CD pipelines:
 - **Snowflake CLI**: Integration with Snowflake CLI for data ingestion
 - **Health Checks**: Built-in health check endpoints for monitoring
 
+### Pipeline Control
+
+The pipeline provides three different extraction jobs:
+
+1. **`extract_tenable_data`** (default): Extracts both assets and vulnerabilities
+2. **`extract_assets_only`** (manual): Extracts only asset data
+3. **`extract_vulnerabilities_only`** (manual): Extracts only vulnerability data
+
+#### Environment Variable Control
+
+You can control what gets extracted by setting these environment variables:
+
+```bash
+# Extract only assets
+EXTRACT_ASSETS=true
+EXTRACT_VULNERABILITIES=false
+
+# Extract only vulnerabilities  
+EXTRACT_ASSETS=false
+EXTRACT_VULNERABILITIES=true
+
+# Extract both (default)
+EXTRACT_ASSETS=true
+EXTRACT_VULNERABILITIES=true
+```
+
+#### Command Line Control
+
+For local development, you can run specific types:
+
+```bash
+# Extract only assets
+go run main.go -type=assets -days_ago=1
+
+# Extract only vulnerabilities
+go run main.go -type=vulnerabilities -days_ago=1
+```
+
+#### Pipeline Variable Control
+
+In GitLab CI, you can override extraction behavior:
+
+```yaml
+variables:
+  EXTRACT_ASSETS: "true"
+  EXTRACT_VULNERABILITIES: "false"
+```
+
 ## 📋 RELE Compliance Checklist
 
 - ✅ Unit tests for all service and DAO layers

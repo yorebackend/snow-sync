@@ -28,6 +28,9 @@ extract_tenable_data:
   stage: extract
   image: golang:1.21
   timeout: 60 minutes
+  variables:
+    EXTRACT_ASSETS: "true"
+    EXTRACT_VULNERABILITIES: "true"
   before_script:
     - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
     - go mod download
@@ -48,6 +51,9 @@ extract_assets_only:
   timeout: 60 minutes
   when: manual
   allow_failure: true
+  variables:
+    EXTRACT_ASSETS: "true"
+    EXTRACT_VULNERABILITIES: "false"
   before_script:
     - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
     - go mod download
@@ -69,6 +75,9 @@ extract_vulnerabilities_only:
   timeout: 60 minutes
   when: manual
   allow_failure: true
+  variables:
+    EXTRACT_ASSETS: "false"
+    EXTRACT_VULNERABILITIES: "true"
   before_script:
     - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
     - go mod download
