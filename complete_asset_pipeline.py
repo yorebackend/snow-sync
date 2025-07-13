@@ -130,18 +130,18 @@ def validate_pipeline_results() -> Dict[str, Any]:
         
         # Check for duplicates in structured table
         cursor.execute("""
-            SELECT id, COUNT(*) 
+            SELECT 'id', COUNT(*) 
             FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_ASSET_DATA_CLEANED 
-            GROUP BY id 
+            GROUP BY 'id' 
             HAVING COUNT(*) > 1
         """)
         duplicates = cursor.fetchall()
         
         # Check recent records
         cursor.execute("""
-            SELECT id, updated_at 
+            SELECT 'id', 'updated_at' 
             FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_ASSET_DATA_CLEANED 
-            ORDER BY updated_at DESC 
+            ORDER BY 'updated_at' DESC 
             LIMIT 5
         """)
         recent_records = cursor.fetchall()
