@@ -99,16 +99,27 @@ complete_asset_pipeline:
   image: python:3.11-slim
   timeout: 30 minutes
   allow_failure: true
+
+  needs:
+    - job: extract_tenable_data
+    - job: extract_assets_only
+      optional: true
+    - job: extract_vulnerabilities_only
+      optional: true
+
   before_script:
     - bash automation/scripts/setup_snowflake_upload.sh
     - bash automation/scripts/test_python_env.sh
+
   script:
     - echo "🚀 Running complete asset pipeline with MERGE operation..."
     - source /tmp/venv/bin/activate && python3 complete_asset_pipeline.py
+
   tags:
     - aws
     - prd
     - us-west-2
+
 
 # Verify upload success
 verify_upload:
