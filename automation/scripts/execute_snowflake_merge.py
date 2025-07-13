@@ -12,6 +12,9 @@ import logging
 import snowflake.connector
 from snowflake.connector import Error as SnowflakeError
 from typing import Dict, Any
+import base64
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
+from cryptography.hazmat.primitives import serialization
 
 # Configure logging
 logging.basicConfig(
@@ -21,33 +24,38 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 def get_snowflake_connection() -> snowflake.connector.SnowflakeConnection:
-    """Create Snowflake connection using environment variables"""
-    
-    # Get connection parameters from environment variables
+    """Create Snowflake connection using environment variables (DER base64 key)"""
     account = os.environ.get('SNOWFLAKE_ACCOUNT')
     user = os.environ.get('SNOWFLAKE_USER')
     role = os.environ.get('SNOWFLAKE_ROLE')
     warehouse = os.environ.get('SNOWFLAKE_WAREHOUSE')
     database = os.environ.get('SNOWFLAKE_DATABASE', 'AVASEC_VULNMGMT_DEV')
     schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
-    
-    # Private key authentication
-    private_key_base64 = os.environ.get('SNOWFLAKE_PRIVATE_KEY_BASE64')
-    private_key_passphrase_base64 = os.environ.get('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64')
-    
-    if not all([account, user, role, warehouse, private_key_base64]):
+
+    private_key_b64 = os.environ.get('SNOWFLAKE_PRIVATE_KEY_BASE64')
+    passphrase = ''
+    if 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64' in os.environ:
+        passphrase = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64']).decode('utf-8')
+    elif 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE' in os.environ:
+        passphrase = os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE']
+
+    if not all([account, user, role, warehouse, private_key_b64]):
         raise ValueError("Missing required Snowflake environment variables")
-    
+
     try:
-        # Decode private key
-        import base64
-        private_key = base64.b64decode(private_key_base64).decode('utf-8')
-        private_key_passphrase = None
-        
-        if private_key_passphrase_base64:
-            private_key_passphrase = base64.b64decode(private_key_passphrase_base64).decode('utf-8')
-        
-        # Create connection
+        # Decode PEM from base64
+        private_key_pem = base64.b64decode(private_key_b64).decode('utf-8')
+        key = load_pem_private_key(
+            private_key_pem.encode('utf-8'),
+            password=passphrase.encode('utf-8') if passphrase else None
+        )
+        der_key = key.private_bytes(
+            encoding=serialization.Encoding.DER,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption()
+        )
+        private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
+
         conn = snowflake.connector.connect(
             account=account,
             user=user,
@@ -55,13 +63,10 @@ def get_snowflake_connection() -> snowflake.connector.SnowflakeConnection:
             warehouse=warehouse,
             database=database,
             schema=schema,
-            private_key=private_key,
-            private_key_passphrase=private_key_passphrase
+            private_key=private_key_b64_der
         )
-        
         logger.info(f"Connected to Snowflake: {account}/{database}/{schema}")
         return conn
-        
     except Exception as e:
         logger.error(f"Failed to connect to Snowflake: {e}")
         raise
