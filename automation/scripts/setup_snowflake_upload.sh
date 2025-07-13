@@ -19,6 +19,6 @@ pip install snowflake-connector-python cryptography
 
 # List files to be uploaded
 echo "📁 Files to upload:"
-ls -la $DATA_DIR/*.ndjson
+ls -la $DATA_DIR/*.ndjson || echo "No NDJSON files found yet (this is OK before extraction)."
 
 echo "✅ Snowflake upload environment setup completed" 
