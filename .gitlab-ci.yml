@@ -1,6 +1,7 @@
 stages:
   - validate
   - extract
+  - transform
   - verify
 
 variables:
@@ -87,6 +88,24 @@ extract_vulnerabilities_only:
     - bash automation/scripts/setup_snowflake_upload.sh
     - bash automation/scripts/test_python_env.sh
     - source /tmp/venv/bin/activate && bash automation/scripts/run_snowflake_copy.sh --vulnerabilities-only
+  tags:
+    - aws
+    - prd
+    - us-west-2
+
+# Complete asset pipeline with MERGE operation
+complete_asset_pipeline:
+  stage: transform
+  image: python:3.11-slim
+  timeout: 30 minutes
+  when: manual
+  allow_failure: true
+  before_script:
+    - bash automation/scripts/setup_snowflake_upload.sh
+    - bash automation/scripts/test_python_env.sh
+  script:
+    - echo "🚀 Running complete asset pipeline with MERGE operation..."
+    - source /tmp/venv/bin/activate && python3 complete_asset_pipeline.py
   tags:
     - aws
     - prd
