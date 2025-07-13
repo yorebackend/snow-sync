@@ -77,7 +77,14 @@ def execute_merge_operation(conn: snowflake.connector.SnowflakeConnection) -> Di
     # The MERGE SQL statement
     merge_sql = """
 MERGE INTO AVASEC_VULNMGMT_DEV.RAW.TENABLE_ASSET_DATA_CLEANED AS T
-USING AVASEC_VULNMGMT_DEV.STAGING.V_TENABLE_ASSET AS V
+USING (
+  SELECT * FROM (
+    SELECT *,
+      ROW_NUMBER() OVER (PARTITION BY id ORDER BY updated_at DESC) AS rn
+    FROM AVASEC_VULNMGMT_DEV.STAGING.V_TENABLE_ASSET
+  )
+  WHERE rn = 1
+) AS V
   ON T."id" = V.id
 WHEN MATCHED THEN
   UPDATE SET
