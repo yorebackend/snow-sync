@@ -172,49 +172,168 @@ def validate_pipeline_results() -> Dict[str, Any]:
         logger.error(f"Validation failed: {e}")
         raise
 
+def run_upload_vuln_to_snowflake() -> Dict[str, Any]:
+    """Run the upload_to_snowflake.py script for vulnerabilities"""
+    logger.info("Step 1b: Starting vulnerability upload to Snowflake...")
+    try:
+        result = subprocess.run([
+            sys.executable,
+            "automation/scripts/upload_to_snowflake.py",
+            "--vulnerabilities-only"
+        ], capture_output=True, text=True, check=True)
+        logger.info("Vulnerability upload to Snowflake completed successfully")
+        logger.info(f"Output: {result.stdout}")
+        return {
+            'status': 'success',
+            'message': 'Vulnerability upload to Snowflake completed',
+            'output': result.stdout
+        }
+    except subprocess.CalledProcessError as e:
+        logger.error(f"Vulnerability upload to Snowflake failed: {e}")
+        logger.error(f"Error output: {e.stderr}")
+        raise
+    except Exception as e:
+        logger.error(f"Error running vulnerability upload script: {e}")
+        raise
+
+def run_merge_vuln_operation() -> Dict[str, Any]:
+    """Run the MERGE operation script for vulnerabilities"""
+    logger.info("Step 2b: Starting vulnerability MERGE operation...")
+    try:
+        sys.path.append('automation/scripts')
+        from execute_snowflake_merge_vuln import main as merge_vuln_main
+        result = merge_vuln_main()
+        logger.info("Vulnerability MERGE operation completed successfully")
+        return result
+    except Exception as e:
+        logger.error(f"Vulnerability MERGE operation failed: {e}")
+        raise
+
+def validate_vuln_pipeline_results() -> Dict[str, Any]:
+    """Validate the vulnerability pipeline results"""
+    logger.info("Step 3b: Validating vulnerability pipeline results...")
+    try:
+        import snowflake.connector
+        import base64
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        from cryptography.hazmat.primitives import serialization
+        account = os.environ.get('SNOWFLAKE_ACCOUNT')
+        user = os.environ.get('SNOWFLAKE_USER')
+        role = os.environ.get('SNOWFLAKE_ROLE')
+        warehouse = os.environ.get('SNOWFLAKE_WAREHOUSE')
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'AVASEC_VULNMGMT_DEV')
+        schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
+        private_key_base64 = os.environ.get('SNOWFLAKE_PRIVATE_KEY_BASE64')
+        passphrase = ''
+        if 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64' in os.environ:
+            passphrase = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64']).decode('utf-8')
+        elif 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE' in os.environ:
+            passphrase = os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE']
+        private_key_pem = base64.b64decode(private_key_base64).decode('utf-8')
+        key = load_pem_private_key(
+            private_key_pem.encode('utf-8'),
+            password=passphrase.encode('utf-8') if passphrase else None
+        )
+        der_key = key.private_bytes(
+            encoding=serialization.Encoding.DER,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption()
+        )
+        private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
+        conn = snowflake.connector.connect(
+            account=account,
+            user=user,
+            role=role,
+            warehouse=warehouse,
+            database=database,
+            schema=schema,
+            private_key=private_key_b64_der
+        )
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_VULN_DATA")
+        variant_count = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*) FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_VULN_DATA_CLEANED")
+        structured_count = cursor.fetchone()[0]
+        cursor.execute("""
+            SELECT 'id', COUNT(*) 
+            FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_VULN_DATA_CLEANED 
+            GROUP BY 'id' 
+            HAVING COUNT(*) > 1
+        """)
+        duplicates = cursor.fetchall()
+        cursor.execute("""
+            SELECT 'id', 'last_found' 
+            FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_VULN_DATA_CLEANED 
+            ORDER BY 'last_found' DESC 
+            LIMIT 5
+        """)
+        recent_records = cursor.fetchall()
+        cursor.close()
+        conn.close()
+        validation_result = {
+            'variant_table_count': variant_count,
+            'structured_table_count': structured_count,
+            'duplicate_count': len(duplicates),
+            'recent_records': recent_records
+        }
+        logger.info(f"Vulnerability validation results: {validation_result}")
+        if len(duplicates) > 0:
+            logger.warning(f"Found {len(duplicates)} duplicate records in vuln structured table")
+        if structured_count == 0:
+            logger.error("No records found in vuln structured table")
+            raise Exception("No records in vuln structured table")
+        return validation_result
+    except Exception as e:
+        logger.error(f"Vulnerability validation failed: {e}")
+        raise
+
 def main():
     """Main pipeline function"""
-    
-    logger.info("🚀 Starting Complete Asset Pipeline")
+    logger.info("🚀 Starting Complete Asset & Vulnerability Pipeline")
     logger.info("=" * 60)
     logger.info("📋 Pipeline Steps:")
-    logger.info("   1. Upload NDJSON files to Snowflake variant table")
-    logger.info("   2. Execute MERGE operation to structured table")
-    logger.info("   3. Validate pipeline results")
+    logger.info("   1. Upload NDJSON files to Snowflake variant table (assets & vulns)")
+    logger.info("   2. Execute MERGE operation to structured table (assets & vulns)")
+    logger.info("   3. Validate pipeline results (assets & vulns)")
     logger.info("=" * 60)
-    
     try:
-        # Step 1: Upload to Snowflake
+        # Step 1: Upload to Snowflake (assets)
         upload_result = run_upload_to_snowflake()
-        logger.info(f"✅ Upload completed: {upload_result['status']}")
-        
-        # Step 2: Execute MERGE operation
+        logger.info(f"✅ Asset upload completed: {upload_result['status']}")
+        # Step 1b: Upload vulnerabilities
+        upload_vuln_result = run_upload_vuln_to_snowflake()
+        logger.info(f"✅ Vulnerability upload completed: {upload_vuln_result['status']}")
+        # Step 2: Execute MERGE operation (assets)
         merge_result = run_merge_operation()
-        logger.info(f"✅ MERGE completed: {merge_result['status']}")
-        
-        # Step 3: Validate results
+        logger.info(f"✅ Asset MERGE completed: {merge_result['status']}")
+        # Step 2b: Execute MERGE operation (vulns)
+        merge_vuln_result = run_merge_vuln_operation()
+        logger.info(f"✅ Vulnerability MERGE completed: {merge_vuln_result['status']}")
+        # Step 3: Validate results (assets)
         validation_result = validate_pipeline_results()
-        logger.info(f"✅ Validation completed")
-        
+        logger.info(f"✅ Asset validation completed")
+        # Step 3b: Validate results (vulns)
+        validation_vuln_result = validate_vuln_pipeline_results()
+        logger.info(f"✅ Vulnerability validation completed")
         # Summary
         logger.info("=" * 60)
         logger.info("🎉 PIPELINE COMPLETED SUCCESSFULLY")
         logger.info("=" * 60)
-        logger.info(f"📊 Variant table records: {validation_result['variant_table_count']}")
-        logger.info(f"📊 Structured table records: {validation_result['structured_table_count']}")
-        logger.info(f"🔄 Records processed in MERGE: {merge_result.get('rows_affected', 'N/A')}")
-        logger.info(f"⚠️  Duplicate records: {validation_result['duplicate_count']}")
-        
-        if validation_result['duplicate_count'] == 0:
-            logger.info("✅ No duplicate records found - Data integrity maintained")
-        
+        logger.info(f"📊 Asset variant table records: {validation_result['variant_table_count']}")
+        logger.info(f"📊 Asset structured table records: {validation_result['structured_table_count']}")
+        logger.info(f"⚠️  Asset duplicate records: {validation_result['duplicate_count']}")
+        logger.info(f"📊 Vulnerability variant table records: {validation_vuln_result['variant_table_count']}")
+        logger.info(f"📊 Vulnerability structured table records: {validation_vuln_result['structured_table_count']}")
+        logger.info(f"⚠️  Vulnerability duplicate records: {validation_vuln_result['duplicate_count']}")
         return {
             'status': 'success',
             'upload_result': upload_result,
+            'upload_vuln_result': upload_vuln_result,
             'merge_result': merge_result,
-            'validation_result': validation_result
+            'merge_vuln_result': merge_vuln_result,
+            'validation_result': validation_result,
+            'validation_vuln_result': validation_vuln_result
         }
-        
     except Exception as e:
         logger.error(f"❌ Pipeline failed: {e}")
         logger.error("Pipeline execution stopped due to error")
