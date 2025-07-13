@@ -77,6 +77,9 @@ def validate_pipeline_results() -> Dict[str, Any]:
     
     try:
         import snowflake.connector
+        import base64
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        from cryptography.hazmat.primitives import serialization
         
         # Get connection
         account = os.environ.get('SNOWFLAKE_ACCOUNT')
@@ -86,10 +89,24 @@ def validate_pipeline_results() -> Dict[str, Any]:
         database = os.environ.get('SNOWFLAKE_DATABASE', 'AVASEC_VULNMGMT_DEV')
         schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
         
-        # Private key authentication
+        # Private key authentication (DER base64)
         private_key_base64 = os.environ.get('SNOWFLAKE_PRIVATE_KEY_BASE64')
-        import base64
-        private_key = base64.b64decode(private_key_base64).decode('utf-8')
+        passphrase = ''
+        if 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64' in os.environ:
+            passphrase = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64']).decode('utf-8')
+        elif 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE' in os.environ:
+            passphrase = os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE']
+        private_key_pem = base64.b64decode(private_key_base64).decode('utf-8')
+        key = load_pem_private_key(
+            private_key_pem.encode('utf-8'),
+            password=passphrase.encode('utf-8') if passphrase else None
+        )
+        der_key = key.private_bytes(
+            encoding=serialization.Encoding.DER,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption()
+        )
+        private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
         
         conn = snowflake.connector.connect(
             account=account,
@@ -98,7 +115,7 @@ def validate_pipeline_results() -> Dict[str, Any]:
             warehouse=warehouse,
             database=database,
             schema=schema,
-            private_key=private_key
+            private_key=private_key_b64_der
         )
         
         cursor = conn.cursor()
