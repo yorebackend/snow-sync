@@ -287,6 +287,162 @@ def validate_vuln_pipeline_results() -> Dict[str, Any]:
         logger.error(f"Vulnerability validation failed: {e}")
         raise
 
+def load_asset_data_to_variant() -> Dict[str, Any]:
+    """Load data from cleaned asset table to variant table"""
+    logger.info("Step 4: Loading asset data from cleaned table to variant table...")
+    try:
+        import snowflake.connector
+        import base64
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        from cryptography.hazmat.primitives import serialization
+        
+        # Get connection
+        account = os.environ.get('SNOWFLAKE_ACCOUNT')
+        user = os.environ.get('SNOWFLAKE_USER')
+        role = os.environ.get('SNOWFLAKE_ROLE')
+        warehouse = os.environ.get('SNOWFLAKE_WAREHOUSE')
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'AVASEC_VULNMGMT_DEV')
+        schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
+        
+        # Private key authentication (DER base64)
+        private_key_base64 = os.environ.get('SNOWFLAKE_PRIVATE_KEY_BASE64')
+        passphrase = ''
+        if 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64' in os.environ:
+            passphrase = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64']).decode('utf-8')
+        elif 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE' in os.environ:
+            passphrase = os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE']
+        private_key_pem = base64.b64decode(private_key_base64).decode('utf-8')
+        key = load_pem_private_key(
+            private_key_pem.encode('utf-8'),
+            password=passphrase.encode('utf-8') if passphrase else None
+        )
+        der_key = key.private_bytes(
+            encoding=serialization.Encoding.DER,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption()
+        )
+        private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
+        
+        conn = snowflake.connector.connect(
+            account=account,
+            user=user,
+            role=role,
+            warehouse=warehouse,
+            database=database,
+            schema=schema,
+            private_key=private_key_b64_der
+        )
+        
+        cursor = conn.cursor()
+        
+        # Load asset data from cleaned table to variant table
+        cursor.execute("""
+            INSERT INTO AVASEC_VULNMGMT_DEV.RAW.AVA_VULN_MGMT_FINDINGS (
+                SOURCE_TOOL,
+                INGESTION_TIME,
+                RAW_SOURCE_JSON
+            )
+            SELECT
+                'tenable-asset' AS SOURCE_TOOL,
+                CURRENT_TIMESTAMP() AS INGESTION_TIME,
+                OBJECT_CONSTRUCT(*)
+            FROM TENABLE_ASSET_DATA_CLEANED
+        """)
+        
+        rows_affected = cursor.rowcount
+        cursor.close()
+        conn.close()
+        
+        logger.info(f"Asset data loaded to variant table: {rows_affected} rows")
+        
+        return {
+            'status': 'success',
+            'message': f'Asset data loaded to variant table: {rows_affected} rows',
+            'rows_affected': rows_affected
+        }
+        
+    except Exception as e:
+        logger.error(f"Failed to load asset data to variant table: {e}")
+        raise
+
+def load_vuln_data_to_variant() -> Dict[str, Any]:
+    """Load data from cleaned vulnerability table to variant table"""
+    logger.info("Step 4b: Loading vulnerability data from cleaned table to variant table...")
+    try:
+        import snowflake.connector
+        import base64
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        from cryptography.hazmat.primitives import serialization
+        
+        # Get connection
+        account = os.environ.get('SNOWFLAKE_ACCOUNT')
+        user = os.environ.get('SNOWFLAKE_USER')
+        role = os.environ.get('SNOWFLAKE_ROLE')
+        warehouse = os.environ.get('SNOWFLAKE_WAREHOUSE')
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'AVASEC_VULNMGMT_DEV')
+        schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
+        
+        # Private key authentication (DER base64)
+        private_key_base64 = os.environ.get('SNOWFLAKE_PRIVATE_KEY_BASE64')
+        passphrase = ''
+        if 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64' in os.environ:
+            passphrase = base64.b64decode(os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64']).decode('utf-8')
+        elif 'SNOWFLAKE_PRIVATE_KEY_PASSPHRASE' in os.environ:
+            passphrase = os.environ['SNOWFLAKE_PRIVATE_KEY_PASSPHRASE']
+        private_key_pem = base64.b64decode(private_key_base64).decode('utf-8')
+        key = load_pem_private_key(
+            private_key_pem.encode('utf-8'),
+            password=passphrase.encode('utf-8') if passphrase else None
+        )
+        der_key = key.private_bytes(
+            encoding=serialization.Encoding.DER,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption()
+        )
+        private_key_b64_der = base64.b64encode(der_key).decode('utf-8')
+        
+        conn = snowflake.connector.connect(
+            account=account,
+            user=user,
+            role=role,
+            warehouse=warehouse,
+            database=database,
+            schema=schema,
+            private_key=private_key_b64_der
+        )
+        
+        cursor = conn.cursor()
+        
+        # Load vulnerability data from cleaned table to variant table
+        cursor.execute("""
+            INSERT INTO AVASEC_VULNMGMT_DEV.RAW.AVA_VULN_MGMT_FINDINGS (
+                SOURCE_TOOL,
+                INGESTION_TIME,
+                RAW_SOURCE_JSON
+            )
+            SELECT
+                'tenable-vuln' AS SOURCE_TOOL,
+                CURRENT_TIMESTAMP() AS INGESTION_TIME,
+                OBJECT_CONSTRUCT(*)
+            FROM TENABLE_VULN_DATA_CLEANED
+        """)
+        
+        rows_affected = cursor.rowcount
+        cursor.close()
+        conn.close()
+        
+        logger.info(f"Vulnerability data loaded to variant table: {rows_affected} rows")
+        
+        return {
+            'status': 'success',
+            'message': f'Vulnerability data loaded to variant table: {rows_affected} rows',
+            'rows_affected': rows_affected
+        }
+        
+    except Exception as e:
+        logger.error(f"Failed to load vulnerability data to variant table: {e}")
+        raise
+
 def main():
     """Main pipeline function"""
     logger.info("🚀 Starting Complete Asset & Vulnerability Pipeline")
@@ -295,6 +451,7 @@ def main():
     logger.info("   1. Upload NDJSON files to Snowflake variant table (assets & vulns)")
     logger.info("   2. Execute MERGE operation to structured table (assets & vulns)")
     logger.info("   3. Validate pipeline results (assets & vulns)")
+    logger.info("   4. Load data from cleaned tables to variant table (assets & vulns)")
     logger.info("=" * 60)
     try:
         # Step 1: Upload to Snowflake (assets)
@@ -315,6 +472,15 @@ def main():
         # Step 3b: Validate results (vulns)
         validation_vuln_result = validate_vuln_pipeline_results()
         logger.info(f"✅ Vulnerability validation completed")
+        
+        # Step 4: Load asset data to variant table
+        load_asset_result = load_asset_data_to_variant()
+        logger.info(f"✅ Asset data loaded to variant table: {load_asset_result['rows_affected']} rows")
+        
+        # Step 4b: Load vulnerability data to variant table
+        load_vuln_result = load_vuln_data_to_variant()
+        logger.info(f"✅ Vulnerability data loaded to variant table: {load_vuln_result['rows_affected']} rows")
+        
         # Summary
         logger.info("=" * 60)
         logger.info("🎉 PIPELINE COMPLETED SUCCESSFULLY")
@@ -325,6 +491,8 @@ def main():
         logger.info(f"📊 Vulnerability variant table records: {validation_vuln_result['variant_table_count']}")
         logger.info(f"📊 Vulnerability structured table records: {validation_vuln_result['structured_table_count']}")
         logger.info(f"⚠️  Vulnerability duplicate records: {validation_vuln_result['duplicate_count']}")
+        logger.info(f"📊 Asset data loaded to variant: {load_asset_result['rows_affected']} rows")
+        logger.info(f"📊 Vulnerability data loaded to variant: {load_vuln_result['rows_affected']} rows")
         return {
             'status': 'success',
             'upload_result': upload_result,
@@ -332,7 +500,9 @@ def main():
             'merge_result': merge_result,
             'merge_vuln_result': merge_vuln_result,
             'validation_result': validation_result,
-            'validation_vuln_result': validation_vuln_result
+            'validation_vuln_result': validation_vuln_result,
+            'load_asset_result': load_asset_result,
+            'load_vuln_result': load_vuln_result
         }
     except Exception as e:
         logger.error(f"❌ Pipeline failed: {e}")
