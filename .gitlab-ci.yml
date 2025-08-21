@@ -6,10 +6,10 @@ stages:
 
 variables:
   TENABLE_DATA_DIR: "data"
-  SNOWFLAKE_STAGE_ASSETS: "TENABLE_ASSET_STAGE"
-  SNOWFLAKE_STAGE_VULNERABILITIES: "TENABLE_VULNERABILITY_STAGE"
-  SNOWFLAKE_TABLE_ASSETS: "TENABLE_ASSET_DATA"
-  SNOWFLAKE_TABLE_VULNERABILITIES: "TENABLE_VULN_DATA"
+  # Note: Snowflake database values should be configured via environment variables:
+  # SNOWFLAKE_STAGE_ASSETS, SNOWFLAKE_STAGE_VULNERABILITIES, 
+  # SNOWFLAKE_TABLE_ASSETS, SNOWFLAKE_TABLE_VULNERABILITIES
+  # See env.example for complete list of required environment variables
 
 validate_config:
   stage: build
@@ -87,10 +87,6 @@ daily_sync:
     - source /tmp/venv/bin/activate && python3 complete_asset_pipeline.py
     - echo "✅ Daily sync completed successfully"
   tags: [aws, prd, us-west-2]
-  only:
-    - schedules
-    - web
-    - api
 
 verify_upload:
   stage: snowflake-copy

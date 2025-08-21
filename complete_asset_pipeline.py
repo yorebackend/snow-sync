@@ -86,7 +86,7 @@ def validate_pipeline_results() -> Dict[str, Any]:
         user = os.environ.get('SNOWFLAKE_USER')
         role = os.environ.get('SNOWFLAKE_ROLE')
         warehouse = os.environ.get('SNOWFLAKE_WAREHOUSE')
-        database = os.environ.get('SNOWFLAKE_DATABASE', 'AVASEC_VULNMGMT_DEV')
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
         schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
         
         # Private key authentication (DER base64)
@@ -120,27 +120,31 @@ def validate_pipeline_results() -> Dict[str, Any]:
         
         cursor = conn.cursor()
         
+        # Get database and schema from environment
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
+        schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
+
         # Check variant table
-        cursor.execute("SELECT COUNT(*) FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_ASSET_DATA")
+        cursor.execute(f"SELECT COUNT(*) FROM {database}.{schema}.TENABLE_ASSET_DATA")
         variant_count = cursor.fetchone()[0]
         
         # Check structured table
-        cursor.execute("SELECT COUNT(*) FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_ASSET_DATA_CLEANED")
+        cursor.execute(f"SELECT COUNT(*) FROM {database}.{schema}.TENABLE_ASSET_DATA_CLEANED")
         structured_count = cursor.fetchone()[0]
         
         # Check for duplicates in structured table
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT 'id', COUNT(*) 
-            FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_ASSET_DATA_CLEANED 
+            FROM {database}.{schema}.TENABLE_ASSET_DATA_CLEANED 
             GROUP BY 'id' 
             HAVING COUNT(*) > 1
         """)
         duplicates = cursor.fetchall()
         
         # Check recent records
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT 'id', 'updated_at' 
-            FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_ASSET_DATA_CLEANED 
+            FROM {database}.{schema}.TENABLE_ASSET_DATA_CLEANED 
             ORDER BY 'updated_at' DESC 
             LIMIT 5
         """)
@@ -221,7 +225,7 @@ def validate_vuln_pipeline_results() -> Dict[str, Any]:
         user = os.environ.get('SNOWFLAKE_USER')
         role = os.environ.get('SNOWFLAKE_ROLE')
         warehouse = os.environ.get('SNOWFLAKE_WAREHOUSE')
-        database = os.environ.get('SNOWFLAKE_DATABASE', 'AVASEC_VULNMGMT_DEV')
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
         schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
         private_key_base64 = os.environ.get('SNOWFLAKE_PRIVATE_KEY_BASE64')
         passphrase = ''
@@ -250,20 +254,25 @@ def validate_vuln_pipeline_results() -> Dict[str, Any]:
             private_key=private_key_b64_der
         )
         cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_VULN_DATA")
+
+        # Get database and schema from environment
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
+        schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
+
+        cursor.execute(f"SELECT COUNT(*) FROM {database}.{schema}.TENABLE_VULN_DATA")
         variant_count = cursor.fetchone()[0]
-        cursor.execute("SELECT COUNT(*) FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_VULN_DATA_CLEANED")
+        cursor.execute(f"SELECT COUNT(*) FROM {database}.{schema}.TENABLE_VULN_DATA_CLEANED")
         structured_count = cursor.fetchone()[0]
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT 'id', COUNT(*) 
-            FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_VULN_DATA_CLEANED 
+            FROM {database}.{schema}.TENABLE_VULN_DATA_CLEANED 
             GROUP BY 'id' 
             HAVING COUNT(*) > 1
         """)
         duplicates = cursor.fetchall()
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT 'id', 'last_found' 
-            FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_VULN_DATA_CLEANED 
+            FROM {database}.{schema}.TENABLE_VULN_DATA_CLEANED
             ORDER BY 'last_found' DESC 
             LIMIT 5
         """)
@@ -301,7 +310,7 @@ def load_asset_data_to_variant() -> Dict[str, Any]:
         user = os.environ.get('SNOWFLAKE_USER')
         role = os.environ.get('SNOWFLAKE_ROLE')
         warehouse = os.environ.get('SNOWFLAKE_WAREHOUSE')
-        database = os.environ.get('SNOWFLAKE_DATABASE', 'AVASEC_VULNMGMT_DEV')
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
         schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
         
         # Private key authentication (DER base64)
@@ -335,9 +344,13 @@ def load_asset_data_to_variant() -> Dict[str, Any]:
         
         cursor = conn.cursor()
         
+        # Get database and schema from environment
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
+        schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
+
         # Load asset data from cleaned table to variant table
-        cursor.execute("""
-            INSERT INTO AVASEC_VULNMGMT_DEV.RAW.AVA_VULN_MGMT_FINDINGS (
+        cursor.execute(f"""
+            INSERT INTO {database}.{schema}.AVA_VULN_MGMT_FINDINGS (
                 SOURCE_TOOL,
                 INGESTION_TIME,
                 RAW_SOURCE_JSON
@@ -346,7 +359,7 @@ def load_asset_data_to_variant() -> Dict[str, Any]:
                 'tenable-asset' AS SOURCE_TOOL,
                 CURRENT_TIMESTAMP() AS INGESTION_TIME,
                 OBJECT_CONSTRUCT(*)
-            FROM TENABLE_ASSET_DATA_CLEANED
+            FROM {database}.{schema}.TENABLE_ASSET_DATA_CLEANED
         """)
         
         rows_affected = cursor.rowcount
@@ -379,7 +392,7 @@ def load_vuln_data_to_variant() -> Dict[str, Any]:
         user = os.environ.get('SNOWFLAKE_USER')
         role = os.environ.get('SNOWFLAKE_ROLE')
         warehouse = os.environ.get('SNOWFLAKE_WAREHOUSE')
-        database = os.environ.get('SNOWFLAKE_DATABASE', 'AVASEC_VULNMGMT_DEV')
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
         schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
         
         # Private key authentication (DER base64)
@@ -413,9 +426,13 @@ def load_vuln_data_to_variant() -> Dict[str, Any]:
         
         cursor = conn.cursor()
         
+        # Get database and schema from environment
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
+        schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
+
         # Load vulnerability data from cleaned table to variant table
-        cursor.execute("""
-            INSERT INTO AVASEC_VULNMGMT_DEV.RAW.AVA_VULN_MGMT_FINDINGS (
+        cursor.execute(f"""
+            INSERT INTO {database}.{schema}.AVA_VULN_MGMT_FINDINGS (
                 SOURCE_TOOL,
                 INGESTION_TIME,
                 RAW_SOURCE_JSON
@@ -424,7 +441,7 @@ def load_vuln_data_to_variant() -> Dict[str, Any]:
                 'tenable-vuln' AS SOURCE_TOOL,
                 CURRENT_TIMESTAMP() AS INGESTION_TIME,
                 OBJECT_CONSTRUCT(*)
-            FROM TENABLE_VULN_DATA_CLEANED
+            FROM {database}.{schema}.TENABLE_VULN_DATA_CLEANED
         """)
         
         rows_affected = cursor.rowcount

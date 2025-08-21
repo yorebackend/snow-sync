@@ -29,7 +29,7 @@ def get_snowflake_connection() -> snowflake.connector.SnowflakeConnection:
     user = os.environ.get('SNOWFLAKE_USER')
     role = os.environ.get('SNOWFLAKE_ROLE')
     warehouse = os.environ.get('SNOWFLAKE_WAREHOUSE')
-    database = os.environ.get('SNOWFLAKE_DATABASE', 'AVASEC_VULNMGMT_DEV')
+    database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
     schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
 
     private_key_b64 = os.environ.get('SNOWFLAKE_PRIVATE_KEY_BASE64')
@@ -74,14 +74,18 @@ def get_snowflake_connection() -> snowflake.connector.SnowflakeConnection:
 def execute_merge_operation(conn: snowflake.connector.SnowflakeConnection) -> Dict[str, Any]:
     """Execute the MERGE operation from variant table to structured table for vulnerabilities"""
     
+    # Get database and schema from environment
+    database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
+    schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
+
     # The MERGE SQL statement (fill in all columns as in your table definition)
-    merge_sql = """
-MERGE INTO AVASEC_VULNMGMT_DEV.RAW.TENABLE_VULN_DATA_CLEANED AS T
+    merge_sql = f"""
+MERGE INTO {database}.{schema}.TENABLE_VULN_DATA_CLEANED AS T
 USING (
   SELECT * FROM (
     SELECT *,
       ROW_NUMBER() OVER (PARTITION BY id ORDER BY last_found DESC) AS rn
-    FROM AVASEC_VULNMGMT_DEV.STAGING.V_TENABLE_VULN
+    FROM {database}.STAGING.V_TENABLE_VULN
   )
   WHERE rn = 1
 ) AS V

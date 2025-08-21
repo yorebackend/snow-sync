@@ -29,7 +29,7 @@ def get_snowflake_connection() -> snowflake.connector.SnowflakeConnection:
     user = os.environ.get('SNOWFLAKE_USER')
     role = os.environ.get('SNOWFLAKE_ROLE')
     warehouse = os.environ.get('SNOWFLAKE_WAREHOUSE')
-    database = os.environ.get('SNOWFLAKE_DATABASE', 'AVASEC_VULNMGMT_DEV')
+    database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
     schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
 
     private_key_b64 = os.environ.get('SNOWFLAKE_PRIVATE_KEY_BASE64')
@@ -74,14 +74,18 @@ def get_snowflake_connection() -> snowflake.connector.SnowflakeConnection:
 def execute_merge_operation(conn: snowflake.connector.SnowflakeConnection) -> Dict[str, Any]:
     """Execute the MERGE operation from variant table to structured table"""
     
+    # Get database and schema from environment
+    database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
+    schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
+
     # The MERGE SQL statement
-    merge_sql = """
-MERGE INTO AVASEC_VULNMGMT_DEV.RAW.TENABLE_ASSET_DATA_CLEANED AS T
+    merge_sql = f"""
+MERGE INTO {database}.{schema}.TENABLE_ASSET_DATA_CLEANED AS T
 USING (
   SELECT * FROM (
     SELECT *,
       ROW_NUMBER() OVER (PARTITION BY id ORDER BY updated_at DESC) AS rn
-    FROM AVASEC_VULNMGMT_DEV.STAGING.V_TENABLE_ASSET
+    FROM {database}.STAGING.V_TENABLE_ASSET
   )
   WHERE rn = 1
 ) AS V
@@ -369,12 +373,16 @@ def check_data_counts(conn: snowflake.connector.SnowflakeConnection) -> Dict[str
     try:
         cursor = conn.cursor()
         
+        # Get database and schema from environment
+        database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
+        schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
+
         # Check variant table count
-        cursor.execute("SELECT COUNT(*) FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_ASSET_DATA")
+        cursor.execute(f"SELECT COUNT(*) FROM {database}.{schema}.TENABLE_ASSET_DATA")
         variant_count = cursor.fetchone()[0]
         
         # Check structured table count
-        cursor.execute("SELECT COUNT(*) FROM AVASEC_VULNMGMT_DEV.RAW.TENABLE_ASSET_DATA_CLEANED")
+        cursor.execute(f"SELECT COUNT(*) FROM {database}.{schema}.TENABLE_ASSET_DATA_CLEANED")
         structured_count = cursor.fetchone()[0]
         
         cursor.close()

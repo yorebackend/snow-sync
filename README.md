@@ -52,12 +52,24 @@ This service follows the Avalara Security MVC model for vulnerability management
    ```bash
    # Export assets from yesterday
    go run main.go -type=assets -days_ago=1
-   
+
    # Export vulnerabilities from specific date
    go run main.go -type=vulnerabilities -date=2024-12-18
-   
+
    # Export with custom batch size
    go run main.go -type=assets -batch_size=500 -verbose
+
+   # Export assets including terminated ones
+   go run main.go -type=assets -include_terminated=true -verbose
+
+   # Export only managed assets (NOTE: Currently disabled due to API limitations)
+   # go run main.go -type=assets -managed_only=true -verbose
+
+   # Export managed assets (excluding terminated) (NOTE: Currently disabled due to API limitations)
+   # go run main.go -type=assets -managed_only=true -include_terminated=false -verbose
+
+   # Export all assets (including terminated) from specific date
+   go run main.go -type=assets -date=2024-12-18 -include_terminated=true -verbose
    ```
 
 ### Command Line Options
@@ -66,6 +78,9 @@ This service follows the Avalara Security MVC model for vulnerability management
 - `-days_ago`: Number of days ago to fetch data (default: 1)
 - `-date`: Specific date in YYYY-MM-DD format
 - `-updated_at`: Start UNIX timestamp
+- `-all`: Extract ALL data without date filtering
+- `-include_terminated`: Include terminated assets (default: false, excludes terminated assets)
+- `-managed_only`: Extract only managed assets (NOTE: Currently disabled due to API filter limitations)
 - `-output`: Output directory (default: `data`)
 - `-batch_size`: Batch size for processing (default: 1000)
 - `-verbose`: Enable verbose logging
