@@ -151,7 +151,7 @@ def upload_vulnerabilities(data_dir='data'):
     
     # Configuration for vulnerabilities
     stage_name = os.environ.get('SNOWFLAKE_STAGE_VULNERABILITIES', 'TENABLE_VULNERABILITY_STAGE')
-    table_name = os.environ.get('SNOWFLAKE_TABLE_VULNERABILITIES', 'TENABLE_VULNERABILITY_DATA')
+    table_name = os.environ.get('SNOWFLAKE_TABLE_VULNERABILITIES', 'tenable_vuln_data')
     
     # Find all vulnerability files
     vuln_files = glob.glob(f"{data_dir}/*vulnerabilities*.ndjson")
@@ -208,7 +208,7 @@ def upload_single_file(file_path):
         table_name = os.environ.get('SNOWFLAKE_TABLE_ASSETS', 'TENABLE_ASSET_DATA')
     elif file_type == 'vulnerabilities':
         stage_name = os.environ.get('SNOWFLAKE_STAGE_VULNERABILITIES', 'TENABLE_VULNERABILITY_STAGE')
-        table_name = os.environ.get('SNOWFLAKE_TABLE_VULNERABILITIES', 'TENABLE_VULNERABILITY_DATA')
+        table_name = os.environ.get('SNOWFLAKE_TABLE_VULNERABILITIES', 'tenable_vuln_data')
     else:
         print(f"Warning: Unknown file type for {filename}")
         return

@@ -40,7 +40,7 @@ SNOWFLAKE_PRIVATE_KEY_PASSPHRASE_BASE64=your_base64_encoded_passphrase_here  # O
 SNOWFLAKE_STAGE_ASSETS=TENABLE_ASSET_STAGE
 SNOWFLAKE_STAGE_VULNERABILITIES=TENABLE_VULNERABILITY_STAGE
 SNOWFLAKE_TABLE_ASSETS=TENABLE_ASSET_DATA
-SNOWFLAKE_TABLE_VULNERABILITIES=TENABLE_VULNERABILITY_DATA
+SNOWFLAKE_TABLE_VULNERABILITIES=tenable_vuln_data
 TENABLE_DATA_DIR=data
 ```
 
@@ -164,7 +164,7 @@ tenable-data-ingestion/
        -- Asset fields will be auto-detected from JSON
    );
    
-   CREATE TABLE TENABLE_VULNERABILITY_DATA (
+   CREATE TABLE tenable_vuln_data (
        -- Vulnerability fields will be auto-detected from JSON
    );
    ```

@@ -87,7 +87,7 @@ The script uses the following environment variables:
 - `SNOWFLAKE_STAGE_ASSETS` (default: `TENABLE_ASSET_STAGE`)
 - `SNOWFLAKE_TABLE_ASSETS` (default: `TENABLE_ASSET_DATA`)
 - `SNOWFLAKE_STAGE_VULNERABILITIES` (default: `TENABLE_VULNERABILITY_STAGE`)
-- `SNOWFLAKE_TABLE_VULNERABILITIES` (default: `TENABLE_VULNERABILITY_DATA`)
+- `SNOWFLAKE_TABLE_VULNERABILITIES` (default: `tenable_vuln_data`)
 - `TENABLE_DATA_DIR` (default: `data`)
 
 ## Function Details
@@ -99,7 +99,7 @@ The script uses the following environment variables:
 
 ### `upload_vulnerabilities(data_dir='data')`
 - Finds all files matching `*vulnerabilities*.ndjson` pattern
-- Uploads to `TENABLE_VULNERABILITY_STAGE` and copies to `TENABLE_VULNERABILITY_DATA` table
+- Uploads to `TENABLE_VULNERABILITY_STAGE` and copies to `tenable_vuln_data` table
 - Returns statistics: `{'files': count, 'records': count}`
 
 ### `upload_single_file(file_path)`
