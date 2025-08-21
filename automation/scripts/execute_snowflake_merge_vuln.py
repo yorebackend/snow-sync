@@ -491,6 +491,7 @@ WHEN NOT MATCHED THEN
     V.definition_vpr_drivers_threat_recency_low,
     V.definition_vpr_drivers_threat_sources,
     V.definition_vpr_score,
+    V.definition_vulnerability_publication_date,
     V.definition_workaround,
     V.definition_workaround_published,
     V.definition_workaround_type,
