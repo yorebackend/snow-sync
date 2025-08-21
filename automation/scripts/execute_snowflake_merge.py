@@ -85,7 +85,7 @@ USING (
   SELECT * FROM (
     SELECT *,
       ROW_NUMBER() OVER (PARTITION BY id ORDER BY updated_at DESC) AS rn
-    FROM {database}.STAGING.V_TENABLE_ASSET
+    FROM {database}.{schema}.TENABLE_ASSET_DATA
   )
   WHERE rn = 1
 ) AS V

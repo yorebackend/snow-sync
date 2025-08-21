@@ -85,7 +85,7 @@ USING (
   SELECT * FROM (
     SELECT *,
       ROW_NUMBER() OVER (PARTITION BY id ORDER BY last_found DESC) AS rn
-    FROM {database}.STAGING.V_TENABLE_VULN
+    FROM {database}.{schema}.TENABLE_VULN_DATA
   )
   WHERE rn = 1
 ) AS V
