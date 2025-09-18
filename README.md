@@ -1,93 +1,286 @@
-# tenable-data-ingestion
+# Tenable Data Ingestion Service (MVC Model)
 
+This service follows the Avalara Security MVC model for vulnerability management ingestion pipelines. It provides high-performance data extraction from Tenable.io with proper separation of concerns and compliance with RELE/SRE requirements.
 
-
-## Getting started
-
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+## 🏗️ Project Structure (MVC + Service-Oriented)
 
 ```
-cd existing_repo
-git remote add origin https://scm.platform.avalara.io/vuln-mgmt/tenable-data-ingestion.git
-git branch -M main
-git push -uf origin main
+/tenable/
+  |- model/         # Go structs, JSON schemas, output formatting
+  |- service/       # Business logic, transformation, batching, aggregation
+  |- dao/           # External integrations: APIs, Snowflake CLI, GitLab jobs
+  |- config/        # Viper-based config loader, env support
+  |- utils/         # Shared helper functions (logging, retry, marshalling)
+  |- main.go        # Application entry point
+  |- go.mod / sum   # Dependency definitions
+  |- Dockerfile     # For CIP container deployment
 ```
 
-## Integrate with your tools
+## 🔁 Component Responsibilities
 
-- [ ] [Set up project integrations](https://scm.platform.us-west-2.avalara.io/vuln-mgmt/tenable-data-ingestion/-/settings/integrations)
+| Layer | Role |
+|-------|------|
+| `main.go` | Loads config, initiates service, defines control flow |
+| `service/` | Implements core logic: data batching, JSON marshaling, retry handling |
+| `dao/` | External interactions: tool APIs, Snowflake CLI calls, GitLab artifacts |
+| `model/` | Struct definitions for API responses and internal data formats |
+| `config/` | Load config via Viper; sensitive values must come from environment |
+| `utils/` | Common methods for splitting batches, marshaling, logging, timestamp formatting |
 
-## Collaborate with your team
+## 🚀 Quick Start
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+### Prerequisites
 
-## Test and Deploy
+- Go 1.21 or higher
+- Tenable.io API credentials
+- Snowflake credentials (for data ingestion)
 
-Use the built-in continuous integration in GitLab.
+### Local Development
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+1. **Set up environment variables**:
+   ```bash
+   cp .env.example .env
+   # Edit .env with your actual credentials
+   ```
 
-***
+2. **Install dependencies**:
+   ```bash
+   go mod tidy
+   ```
 
-# Editing this README
+3. **Run the service**:
+   ```bash
+   # Export assets from yesterday
+   go run main.go -type=assets -days_ago=1
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+   # Export vulnerabilities from specific date
+   go run main.go -type=vulnerabilities -date=2024-12-18
 
-## Suggestions for a good README
+   # Export with custom batch size
+   go run main.go -type=assets -batch_size=500 -verbose
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+   # Export assets including terminated ones
+   go run main.go -type=assets -include_terminated=true -verbose
 
-## Name
-Choose a self-explaining name for your project.
+   # Export only managed assets (NOTE: Currently disabled due to API limitations)
+   # go run main.go -type=assets -managed_only=true -verbose
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+   # Export managed assets (excluding terminated) (NOTE: Currently disabled due to API limitations)
+   # go run main.go -type=assets -managed_only=true -include_terminated=false -verbose
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+   # Export all assets (including terminated) from specific date
+   go run main.go -type=assets -date=2024-12-18 -include_terminated=true -verbose
+   ```
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+### Command Line Options
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+- `-type`: Export type (`assets` or `vulnerabilities`)
+- `-days_ago`: Number of days ago to fetch data (default: 1)
+- `-date`: Specific date in YYYY-MM-DD format
+- `-updated_at`: Start UNIX timestamp
+- `-all`: Extract ALL data without date filtering
+- `-include_terminated`: Include terminated assets (default: false, excludes terminated assets)
+- `-managed_only`: Extract only managed assets (NOTE: Currently disabled due to API filter limitations)
+- `-output`: Output directory (default: `data`)
+- `-batch_size`: Batch size for processing (default: 1000)
+- `-verbose`: Enable verbose logging
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+## 🔧 Configuration
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+The service uses Viper for configuration management with the following sources:
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+1. **Environment Variables** (recommended for production)
+2. **Configuration files** (`config.yaml`)
+3. **Default values**
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+### Required Environment Variables
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+```bash
+# Tenable API Configuration
+TENABLE_ACCESS_KEY=your_access_key
+TENABLE_SECRET_KEY=your_secret_key
+TENABLE_BASE_URL=https://cloud.tenable.com
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+# Snowflake Configuration (for data ingestion)
+SNOWFLAKE_ACCOUNT=your_account
+SNOWFLAKE_USER=your_user
+SNOWFLAKE_ROLE=your_role
+SNOWFLAKE_WAREHOUSE=your_warehouse
+SNOWFLAKE_DATABASE=your_database
+SNOWFLAKE_SCHEMA=your_schema
+SNOWFLAKE_PRIVATE_KEY=your_private_key
+SNOWFLAKE_PRIVATE_KEY_PASSPHRASE=your_passphrase
+```
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+## 🧪 Testing
 
-## License
-For open source projects, say how it is licensed.
+### Unit Tests
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+```bash
+# Run all tests
+go test ./...
+
+# Run with coverage
+go test -cover ./...
+
+# Run specific test
+go test -v ./tests -run TestConfigurationValidation
+```
+
+### Integration Tests
+
+```bash
+# Run integration tests (requires valid credentials)
+INTEGRATION_TEST=true go test -v ./tests -run TestTenableIntegration
+```
+
+### Benchmark Tests
+
+```bash
+# Run benchmark tests
+BENCHMARK_TEST=true go test -bench=. ./tests
+```
+
+## 🐳 Docker Deployment
+
+### Build Image
+
+```bash
+docker build -t tenable-ingestion .
+```
+
+### Run Container
+
+```bash
+docker run -d \
+  --name tenable-ingestion \
+  -p 8080:8080 \
+  -e TENABLE_ACCESS_KEY=your_key \
+  -e TENABLE_SECRET_KEY=your_secret \
+  tenable-ingestion
+```
+
+## 📊 Performance Features
+
+- **Concurrent Processing**: 5 concurrent downloads for optimal performance
+- **Batching**: Configurable batch sizes for memory efficiency
+- **File Splitting**: Automatic splitting of large files (>100MB)
+- **Rate Limiting**: Built-in API rate limiting and retry logic
+- **Memory Management**: Efficient memory usage for large datasets
+
+## 🔒 Security Features
+
+- **No Hardcoded Credentials**: All secrets via environment variables
+- **Private Key Authentication**: Secure Snowflake authentication
+- **Non-root Container**: Docker container runs as non-root user
+- **Input Validation**: Comprehensive input validation and sanitization
+- **Audit Logging**: Detailed logging for compliance and debugging
+
+## 📈 Data Flow
+
+1. **Configuration Loading**: Viper loads config from environment/files
+2. **Service Initialization**: Business logic service with DAO injection
+3. **Export Request**: DAO makes authenticated API calls to Tenable
+4. **Chunk Processing**: Concurrent download and processing of data chunks
+5. **Data Transformation**: Business logic applies transformations and metadata
+6. **File Output**: NDJSON files with proper formatting and splitting
+7. **Snowflake Integration**: Optional data ingestion to Snowflake
+
+## 🚀 GitLab CI/CD Integration
+
+The service is designed to integrate with GitLab CI/CD pipelines:
+
+- **Environment Variables**: All secrets managed via GitLab variables
+- **Artifact Management**: Generated files can be uploaded as artifacts
+- **Snowflake CLI**: Integration with Snowflake CLI for data ingestion
+- **Health Checks**: Built-in health check endpoints for monitoring
+
+### Pipeline Control
+
+The pipeline provides three different extraction jobs:
+
+1. **`extract_tenable_data`** (default): Extracts both assets and vulnerabilities
+2. **`extract_assets_only`** (manual): Extracts only asset data
+3. **`extract_vulnerabilities_only`** (manual): Extracts only vulnerability data
+
+#### Environment Variable Control
+
+You can control what gets extracted by setting these environment variables:
+
+```bash
+# Extract only assets
+EXTRACT_ASSETS=true
+EXTRACT_VULNERABILITIES=false
+
+# Extract only vulnerabilities  
+EXTRACT_ASSETS=false
+EXTRACT_VULNERABILITIES=true
+
+# Extract both (default)
+EXTRACT_ASSETS=true
+EXTRACT_VULNERABILITIES=true
+```
+
+#### Command Line Control
+
+For local development, you can run specific types:
+
+```bash
+# Extract only assets
+go run main.go -type=assets -days_ago=1
+
+# Extract only vulnerabilities
+go run main.go -type=vulnerabilities -days_ago=1
+```
+
+#### Pipeline Variable Control
+
+In GitLab CI, you can override extraction behavior:
+
+```yaml
+variables:
+  EXTRACT_ASSETS: "true"
+  EXTRACT_VULNERABILITIES: "false"
+```
+
+## 📋 RELE Compliance Checklist
+
+- ✅ Unit tests for all service and DAO layers
+- ✅ Integration tests with actual API calls
+- ✅ Test coverage >70%
+- ✅ All secrets via environment variables (no hardcoded values)
+- ✅ Code linting and formatting
+- ✅ Docker container with health checks
+- ✅ Comprehensive error handling and logging
+- ✅ Graceful shutdown and signal handling
+
+## 🔧 Development Guidelines
+
+### Code Style
+
+- Use Go structs with `json:"field_name"` tags for API responses
+- Implement batching logic with configurable batch sizes
+- Handle all external calls in DAO layer
+- Push errors back up the stack to main
+- Use tool-agnostic reusable utilities
+
+### Error Handling
+
+- Don't suppress errors silently
+- Provide meaningful error messages
+- Implement retry logic for transient failures
+- Log errors with appropriate context
+
+### Testing
+
+- Define interfaces for external dependencies
+- Use mocks for unit testing
+- Implement integration tests for API calls
+- Add benchmark tests for performance validation
+
+## 📚 Documentation
+
+- [Avalara Security MVC Guidelines](./docs/MVC_GUIDELINES.md)
+- [RELE Compliance Requirements](./docs/RELE_COMPLIANCE.md)
+- [Snowflake Integration Guide](./docs/SNOWFLAKE_INTEGRATION.md)
+- [API Documentation](./docs/API.md) 

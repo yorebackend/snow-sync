@@ -1,13 +1,99 @@
-# You can override the included template(s) by including variable overrides
-# SAST customization: https://docs.gitlab.com/ee/user/application_security/sast/#customizing-the-sast-settings
-# Secret Detection customization: https://docs.gitlab.com/ee/user/application_security/secret_detection/pipeline/#customization
-# Dependency Scanning customization: https://docs.gitlab.com/ee/user/application_security/dependency_scanning/#customizing-the-dependency-scanning-settings
-# Container Scanning customization: https://docs.gitlab.com/ee/user/application_security/container_scanning/#customizing-the-container-scanning-settings
-# Note that environment variables can be set in several places
-# See https://docs.gitlab.com/ee/ci/variables/#cicd-variable-precedence
 stages:
-- test
-sast:
-  stage: test
-include:
-- template: Security/SAST.gitlab-ci.yml
+  - build
+  - extract
+  - daily-sync
+  - snowflake-copy
+
+variables:
+  TENABLE_DATA_DIR: "data"
+  # Note: Snowflake database values should be configured via environment variables:
+  # SNOWFLAKE_STAGE_ASSETS, SNOWFLAKE_STAGE_VULNERABILITIES, 
+  # SNOWFLAKE_TABLE_ASSETS, SNOWFLAKE_TABLE_VULNERABILITIES
+  # See env.example for complete list of required environment variables
+
+validate_config:
+  stage: build
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl jq bash
+  script:
+    - bash automation/scripts/validate_environment.sh
+  tags: [aws, prd, us-west-2]
+
+extract_tenable_data:
+  stage: extract
+  image: golang:1.21
+  timeout: 60m
+  variables:
+    EXTRACT_ASSETS: "true"
+    EXTRACT_VULNERABILITIES: "true"
+  before_script:
+    - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
+    - go mod download
+  script:
+    - bash automation/scripts/extract_and_validate.sh
+    - bash automation/scripts/setup_snowflake_upload.sh
+    - bash automation/scripts/test_python_env.sh
+    - source /tmp/venv/bin/activate && python3 complete_asset_pipeline.py
+  tags: [aws, prd, us-west-2]
+
+extract_assets_only:
+  stage: extract
+  image: golang:1.21
+  timeout: 60m
+  when: manual
+  allow_failure: true
+  variables:
+    EXTRACT_ASSETS: "true"
+    EXTRACT_VULNERABILITIES: "false"
+  before_script:
+    - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
+    - go mod download
+  script:
+    - bash automation/scripts/extract_and_validate.sh
+    - bash automation/scripts/setup_snowflake_upload.sh
+    - bash automation/scripts/test_python_env.sh
+    - source /tmp/venv/bin/activate && python3 complete_asset_pipeline.py
+  tags: [aws, prd, us-west-2]
+
+extract_vulnerabilities_only:
+  stage: extract
+  image: golang:1.21
+  timeout: 60m
+  when: manual
+  allow_failure: true
+  variables:
+    EXTRACT_ASSETS: "false"
+    EXTRACT_VULNERABILITIES: "true"
+  before_script:
+    - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
+    - go mod download
+  script:
+    - bash automation/scripts/extract_and_validate.sh
+    - bash automation/scripts/setup_snowflake_upload.sh
+    - bash automation/scripts/test_python_env.sh
+    - source /tmp/venv/bin/activate && python3 complete_asset_pipeline.py
+  tags: [aws, prd, us-west-2]
+
+daily_sync:
+  stage: daily-sync
+  image: python:3.11-slim
+  timeout: 30m
+  before_script:
+    - bash automation/scripts/setup_snowflake_upload.sh
+    - bash automation/scripts/test_python_env.sh
+  script:
+    - echo "🔄 Starting daily sync process..."
+    - source /tmp/venv/bin/activate && python3 complete_asset_pipeline.py
+    - echo "✅ Daily sync completed successfully"
+  tags: [aws, prd, us-west-2]
+
+verify_upload:
+  stage: snowflake-copy
+  image: python:3.11-slim
+  before_script:
+    - bash automation/scripts/setup_verification.sh
+  script:
+    - echo "🔍 Verifying Snowflake upload..."
+    - python3 automation/scripts/verify_snowflake_upload.py
+  tags: [aws, prd, us-west-2]
