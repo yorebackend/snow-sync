@@ -393,6 +393,9 @@ func (s *ExportService) processRecordsBatch(ctx context.Context, records interfa
 		s.logger.Info("Asset processing complete", "total_assets", len(v), "json_lines_generated", len(jsonLines))
 	case []model.Vulnerability:
 		for _, vuln := range v {
+			// Generate unique vulnerability ID (Tenable doesn't provide one)
+			vuln.VulnID = vuln.GenerateVulnID()
+
 			// Add metadata
 			vuln.SourceTool = "tenable-go"
 			vuln.SourceType = "vulnerability"

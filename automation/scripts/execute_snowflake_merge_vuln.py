@@ -72,19 +72,50 @@ def get_snowflake_connection() -> snowflake.connector.SnowflakeConnection:
         raise
 
 def execute_merge_operation(conn: snowflake.connector.SnowflakeConnection) -> Dict[str, Any]:
-    """Execute the MERGE operation from variant table to structured table for vulnerabilities"""
+    """
+    Execute the MERGE operation from variant table to structured table for vulnerabilities.
+    
+    IMPORTANT: This uses COMPOSITE KEY matching to support both:
+    - Dashboard CSV exports (have 'id' but no vuln_id)
+    - API exports (have 'vuln_id' but no 'id')
+    
+    Composite Key: asset_uuid + plugin_id + port + protocol
+    """
     
     # Get database and schema from environment
     database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
     schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
 
-    # The MERGE SQL statement (fill in all columns as in your table definition)
+    # The MERGE SQL statement with COMPOSITE KEY matching
     merge_sql = f"""
 MERGE INTO {database}.{schema}.TENABLE_VULN_DATA_CLEANED AS T
 USING (
   SELECT * FROM (
     SELECT 
-      DATA:"id"::STRING as id,
+      -- Use vuln_id from Go OR generate from composite key, store in 'id' column
+      COALESCE(
+        DATA:"vuln_id"::STRING,        -- From Go API export
+        DATA:"id"::STRING,              -- From Dashboard CSV
+        CONCAT('vuln_', SUBSTR(SHA2_HEX(  -- Generate if neither exists
+          CONCAT(
+            COALESCE(DATA:"asset":"uuid"::STRING, DATA:"asset_uuid"::STRING, ''),
+            ':',
+            COALESCE(DATA:"plugin":"id"::STRING, DATA:"definition_id"::STRING, '0'),
+            ':',
+            COALESCE(DATA:"port":"port"::STRING, DATA:"port"::STRING, '0'),
+            ':',
+            COALESCE(DATA:"port":"protocol"::STRING, DATA:"protocol"::STRING, 'TCP')
+          )
+        ), 1, 16))
+      ) as id,
+      
+      -- Composite key fields (used for matching)
+      COALESCE(DATA:"asset":"uuid"::STRING, DATA:"asset_uuid"::STRING) as asset_uuid,
+      COALESCE(DATA:"plugin":"id"::NUMBER, DATA:"definition_id"::NUMBER) as PLUGIN_ID,
+      COALESCE(DATA:"port":"port"::NUMBER, DATA:"port"::NUMBER, 0) as port,
+      COALESCE(DATA:"port":"protocol"::STRING, DATA:"protocol"::STRING, 'TCP') as protocol,
+      
+      -- All other fields
       DATA:"age_in_days"::NUMBER as age_in_days,
       DATA:"asset_display_fqdn"::STRING as asset_display_fqdn,
       DATA:"asset_display_ipv4_address"::STRING as asset_display_ipv4_address,
@@ -205,21 +236,40 @@ USING (
       DATA:"definition_check_type"::STRING as definition_check_type,
       DATA:"definition_exploit_available"::STRING as definition_exploit_available,
       DATA:"definition_exploit_frameworks"::STRING as definition_exploit_frameworks,
-      ROW_NUMBER() OVER (PARTITION BY DATA:"id"::STRING ORDER BY DATA:"last_found"::STRING DESC) AS rn
+      -- Use composite key for deduplication, not 'id'
+      ROW_NUMBER() OVER (
+        PARTITION BY 
+          COALESCE(DATA:"asset":"uuid"::STRING, DATA:"asset_uuid"::STRING),
+          COALESCE(DATA:"plugin":"id"::NUMBER, DATA:"definition_id"::NUMBER),
+          COALESCE(DATA:"port":"port"::NUMBER, DATA:"port"::NUMBER, 0),
+          COALESCE(DATA:"port":"protocol"::STRING, DATA:"protocol"::STRING, 'TCP')
+        ORDER BY DATA:"last_found"::STRING DESC
+      ) AS rn
     FROM {database}.{schema}.TENABLE_VULN_DATA
   )
   WHERE rn = 1
 ) AS V
-  ON T."id" = V.id
+  -- CRITICAL: Match on COMPOSITE KEY, not 'id'
+  ON (
+    T.asset_uuid = V.asset_uuid
+    AND T.PLUGIN_ID = V.PLUGIN_ID  
+    AND T.port = V.port
+    AND T.protocol = V.protocol
+  )
 WHEN MATCHED THEN
   UPDATE SET
+    -- Update id (contains vuln_id from Go or legacy id from CSV)
+    "id" = COALESCE(T."id", V.id),
+    "asset_uuid" = V.asset_uuid,
+    "PLUGIN_ID" = V.PLUGIN_ID,
+    "port" = V.port,
+    "protocol" = V.protocol,
     "age_in_days" = V.age_in_days,
     "asset_display_fqdn" = V.asset_display_fqdn,
     "asset_display_ipv4_address" = V.asset_display_ipv4_address,
     "asset_display_ipv6_address" = V.asset_display_ipv6_address,
     "asset_display_mac_address" = V.asset_display_mac_address,
     "asset_hostname" = V.asset_hostname,
-    "asset_uuid" = V.asset_uuid,
     "asset_ipv4_addresses" = V.asset_ipv4_addresses,
     "asset_name" = V.asset_name,
     "asset_netbios_name" = V.asset_netbios_name,
@@ -336,13 +386,17 @@ WHEN MATCHED THEN
     "definition_vulnerability_publication_date" = V.definition_vulnerability_publication_date
 WHEN NOT MATCHED THEN
   INSERT (
+    "id",
+    "asset_uuid",
+    "PLUGIN_ID",
+    "port",
+    "protocol",
     "age_in_days",
     "asset_display_fqdn",
     "asset_display_ipv4_address",
     "asset_display_ipv6_address",
     "asset_display_mac_address",
     "asset_hostname",
-    "asset_uuid",
     "asset_ipv4_addresses",
     "asset_name",
     "asset_netbios_name",
@@ -460,13 +514,17 @@ WHEN NOT MATCHED THEN
     "definition_vulnerability_publication_date"
   )
   VALUES (
+    V.id,
+    V.asset_uuid,
+    V.PLUGIN_ID,
+    V.port,
+    V.protocol,
     V.age_in_days,
     V.asset_display_fqdn,
     V.asset_display_ipv4_address,
     V.asset_display_ipv6_address,
     V.asset_display_mac_address,
     V.asset_hostname,
-    V.asset_uuid,
     V.asset_ipv4_addresses,
     V.asset_name,
     V.asset_netbios_name,
@@ -589,7 +647,8 @@ WHEN NOT MATCHED THEN
         cursor = conn.cursor()
         
         # Execute the MERGE operation
-        logger.info("Starting MERGE operation from variant table to structured table (vuln)...")
+        logger.info("Starting MERGE operation with COMPOSITE KEY matching (asset_uuid + plugin_id + port + protocol)...")
+        logger.info("This supports both Dashboard CSV exports (with 'id') and API exports (with 'vuln_id')")
         cursor.execute(merge_sql)
         
         # Get the number of rows affected
