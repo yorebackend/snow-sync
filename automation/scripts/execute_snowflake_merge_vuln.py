@@ -248,10 +248,10 @@ USING (
 ) AS V
   -- CRITICAL: Match on COMPOSITE KEY, not 'id'
   ON (
-    T.asset_uuid = V.asset_uuid
-    AND T.PLUGIN_ID = V.PLUGIN_ID  
-    AND T.port = V.port
-    AND T.protocol = V.protocol
+    T."asset_uuid" = V.asset_uuid
+    AND T."PLUGIN_ID" = V.PLUGIN_ID  
+    AND T."port" = V.port
+    AND T."protocol" = V.protocol
   )
 WHEN MATCHED THEN
   UPDATE SET
