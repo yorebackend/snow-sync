@@ -3,6 +3,7 @@ stages:
   - extract
   - daily-sync
   - snowflake-copy
+  - snowflake-tasks
 
 variables:
   TENABLE_DATA_DIR: "data"
@@ -97,3 +98,88 @@ verify_upload:
     - echo "🔍 Verifying Snowflake upload..."
     - python3 automation/scripts/verify_snowflake_upload.py
   tags: [aws, prd, us-west-2]
+
+# ============================================================================
+# Snowflake Task Management Jobs
+# ============================================================================
+
+create_snowflake_tasks:
+  stage: snowflake-tasks
+  image: python:3.11-slim
+  when: manual
+  before_script:
+    - bash automation/scripts/setup_snowflake_upload.sh
+  script:
+    - echo "📋 Creating Snowflake TASKS for automated MERGE operations..."
+    - source /tmp/venv/bin/activate
+    - python3 automation/scripts/create_snowflake_tasks.py
+    - echo "✅ Tasks created successfully (in SUSPENDED state)"
+    - echo "💡 To enable tasks, run the 'enable_snowflake_tasks' job"
+  tags: [aws, prd, us-west-2]
+  only:
+    - main
+    - dev
+
+enable_snowflake_tasks:
+  stage: snowflake-tasks
+  image: python:3.11-slim
+  when: manual
+  before_script:
+    - bash automation/scripts/setup_snowflake_upload.sh
+  script:
+    - echo "▶️ Enabling Snowflake TASKS..."
+    - source /tmp/venv/bin/activate
+    - python3 automation/scripts/create_snowflake_tasks.py --enable
+    - echo "✅ Tasks are now ACTIVE and will run on schedule"
+  tags: [aws, prd, us-west-2]
+  only:
+    - main
+
+suspend_snowflake_tasks:
+  stage: snowflake-tasks
+  image: python:3.11-slim
+  when: manual
+  before_script:
+    - pip install --upgrade pip
+    - pip install snowflake-connector-python cryptography
+  script:
+    - echo "⏸️ Suspending Snowflake TASKS (for maintenance)..."
+    - python3 - <<'EOF'
+      import os, sys, snowflake.connector, base64
+      from cryptography.hazmat.primitives.serialization import load_pem_private_key
+      from cryptography.hazmat.primitives import serialization
+      
+      account = os.environ['SNOWFLAKE_ACCOUNT']
+      user = os.environ['SNOWFLAKE_USER']
+      role = os.environ['SNOWFLAKE_ROLE']
+      warehouse = os.environ['SNOWFLAKE_WAREHOUSE']
+      database = os.environ.get('SNOWFLAKE_DATABASE', 'SECDATA_DEV')
+      schema = os.environ.get('SNOWFLAKE_SCHEMA', 'RAW')
+      private_key_b64 = os.environ['SNOWFLAKE_PRIVATE_KEY_BASE64']
+      
+      private_key_pem = base64.b64decode(private_key_b64).decode('utf-8')
+      key = load_pem_private_key(private_key_pem.encode('utf-8'), password=None)
+      der_key = key.private_bytes(
+          encoding=serialization.Encoding.DER,
+          format=serialization.PrivateFormat.PKCS8,
+          encryption_algorithm=serialization.NoEncryption()
+      )
+      
+      conn = snowflake.connector.connect(
+          account=account, user=user, role=role, warehouse=warehouse,
+          database=database, schema=schema,
+          private_key=base64.b64encode(der_key).decode('utf-8')
+      )
+      
+      cursor = conn.cursor()
+      print("Suspending TASK_MERGE_TENABLE_ASSET_DATA...")
+      cursor.execute("ALTER TASK TASK_MERGE_TENABLE_ASSET_DATA SUSPEND")
+      print("Suspending TASK_MERGE_TENABLE_VULN_DATA...")
+      cursor.execute("ALTER TASK TASK_MERGE_TENABLE_VULN_DATA SUSPEND")
+      print("✅ All tasks suspended successfully")
+      conn.close()
+      EOF
+    - echo "⏸️ Tasks suspended. Run 'enable_snowflake_tasks' to resume."
+  tags: [aws, prd, us-west-2]
+  only:
+    - main
