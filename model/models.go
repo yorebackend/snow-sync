@@ -1,5 +1,10 @@
 package model
 
+import (
+	"crypto/sha256"
+	"fmt"
+)
+
 // Asset represents a Tenable asset
 type Asset struct {
 	ID                        string         `json:"id"`
@@ -74,6 +79,10 @@ type AssetSource struct {
 
 // Vulnerability represents a Tenable vulnerability
 type Vulnerability struct {
+	// Unique vulnerability identifier (generated from composite key)
+	// Note: Output as "vuln_id" in JSON, maps to "id" column in Snowflake
+	VulnID string `json:"vuln_id"`
+
 	Asset                    VulnAsset  `json:"asset"`
 	Plugin                   VulnPlugin `json:"plugin"`
 	Scan                     VulnScan   `json:"scan"`
@@ -226,4 +235,28 @@ type ExportStatus struct {
 	ChunksCancelled []int  `json:"chunks_cancelled,omitempty"`
 	ChunksCompleted []int  `json:"chunks_completed,omitempty"`
 	ChunksFailed    []int  `json:"chunks_failed,omitempty"`
+}
+
+// GenerateVulnID creates a unique vulnerability ID from composite key
+// This is necessary because Tenable's Vulnerability Export API does not provide
+// a unique vulnerability ID. We generate it using a SHA256 hash of:
+// - asset.uuid (unique asset identifier)
+// - plugin.id (vulnerability/plugin type)
+// - port.port (port number)
+// - port.protocol (protocol type)
+// This creates a deterministic, unique identifier for each vulnerability instance.
+func (v *Vulnerability) GenerateVulnID() string {
+	// Create composite key from critical fields
+	compositeKey := fmt.Sprintf("%s:%d:%d:%s",
+		v.Asset.UUID,
+		v.Plugin.ID,
+		v.Port.Port,
+		v.Port.Protocol,
+	)
+
+	// Generate SHA256 hash
+	hash := sha256.Sum256([]byte(compositeKey))
+
+	// Return first 16 characters of hex string (sufficient for uniqueness)
+	return fmt.Sprintf("vuln_%x", hash)[:21]
 }
