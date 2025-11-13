@@ -107,5 +107,6 @@ verify_upload:
     - echo "🔍 Verifying data uploaded to Snowflake variant tables..."
     - python3 automation/scripts/verify_snowflake_upload.py
     - echo "✅ Verification complete!"
-    - echo "📌 Note: Transformation to cleaned tables is handled by Snowflake tasks"
+    - echo "📌 Note - Transformation to cleaned tables is handled by Snowflake tasks"
   tags: [aws, prd, us-west-2]
+
