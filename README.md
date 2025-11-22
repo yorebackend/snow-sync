@@ -1,286 +1,599 @@
-# Tenable Data Ingestion Service (MVC Model)
+# ServiceNow to Snowflake Data Extraction Pipeline
 
-This service follows the Avalara Security MVC model for vulnerability management ingestion pipelines. It provides high-performance data extraction from Tenable.io with proper separation of concerns and compliance with RELE/SRE requirements.
+Extract CMDB data from **ServiceNow** and load it into **Snowflake** for centralized asset management and analytics.
 
-## 🏗️ Project Structure (MVC + Service-Oriented)
+---
 
-```
-/tenable/
-  |- model/         # Go structs, JSON schemas, output formatting
-  |- service/       # Business logic, transformation, batching, aggregation
-  |- dao/           # External integrations: APIs, Snowflake CLI, GitLab jobs
-  |- config/        # Viper-based config loader, env support
-  |- utils/         # Shared helper functions (logging, retry, marshalling)
-  |- main.go        # Application entry point
-  |- go.mod / sum   # Dependency definitions
-  |- Dockerfile     # For CIP container deployment
-```
+## 📋 Table of Contents
 
-## 🔁 Component Responsibilities
+- [Overview](#overview)
+- [Features](#features)
+- [Prerequisites](#prerequisites)
+- [Quick Start](#quick-start)
+- [Project Structure](#project-structure)
+- [Configuration](#configuration)
+- [Usage](#usage)
+- [Snowflake Setup](#snowflake-setup)
+- [Troubleshooting](#troubleshooting)
+- [Architecture](#architecture)
 
-| Layer | Role |
-|-------|------|
-| `main.go` | Loads config, initiates service, defines control flow |
-| `service/` | Implements core logic: data batching, JSON marshaling, retry handling |
-| `dao/` | External interactions: tool APIs, Snowflake CLI calls, GitLab artifacts |
-| `model/` | Struct definitions for API responses and internal data formats |
-| `config/` | Load config via Viper; sensitive values must come from environment |
-| `utils/` | Common methods for splitting batches, marshaling, logging, timestamp formatting |
+---
+
+## 🎯 Overview
+
+This pipeline extracts Configuration Management Database (CMDB) data from ServiceNow using REST API and loads it into Snowflake for:
+- Centralized asset inventory
+- Cross-system data correlation
+- Analytics and reporting
+- Compliance auditing
+
+**Current Implementation:** Extracts `cmdb_ci_computer` table (expandable to other CMDB tables)
+
+---
+
+## ✨ Features
+
+- ✅ **ServiceNow REST API Integration** - Paginated data extraction with retry logic
+- ✅ **Snowflake Bronze Layer** - Raw JSON storage with metadata tracking
+- ✅ **Change Detection** - MD5 hash-based incremental updates
+- ✅ **Audit Logging** - Complete ETL run tracking and statistics
+- ✅ **Error Handling** - Comprehensive error handling and recovery
+- ✅ **Flexible Authentication** - Supports username/password and OAuth
+- ✅ **Data Quality Views** - Pre-built SQL views for structured data access
+- ✅ **Production Ready** - Connection pooling, timeouts, and retry mechanisms
+
+---
+
+## 📦 Prerequisites
+
+### Required Software
+- **Go 1.21+** - [Download Go](https://go.dev/dl/)
+- **Git** - For cloning the repository
+- **Snowflake Account** - With database/schema creation permissions
+
+### Required Access
+- **ServiceNow API Credentials**
+  - Username and password OR OAuth token
+  - Read access to CMDB tables (cmdb_ci_*)
+
+- **Snowflake Credentials**
+  - Account: `AVALARA-AVALARA_AWS_US_WEST_2`
+  - Warehouse: `SECURITYENG_MAIN_COR_XS_WH`
+  - Database: `SECDATA_DEV`
+  - Schema: `RAW`
+
+---
 
 ## 🚀 Quick Start
 
-### Prerequisites
+### **Step 1: Clone and Setup**
 
-- Go 1.21 or higher
-- Tenable.io API credentials
-- Snowflake credentials (for data ingestion)
+```bash
+# Clone the repository
+git clone <your-repo-url>
+cd snow-sync
 
-### Local Development
+# Install dependencies
+go mod tidy
+```
 
-1. **Set up environment variables**:
+### **Step 2: Configure Credentials**
+
+Edit the `.env` file and add your credentials:
+
+```bash
+# ServiceNow API Credentials (GET FROM YOUR ADMIN)
+SERVICENOW_USERNAME=your_username_here
+SERVICENOW_PASSWORD=your_password_here
+
+# Snowflake is already configured, verify warehouse exists:
+SNOWFLAKE_WAREHOUSE=SECURITYENG_MAIN_COR_XS_WH
+```
+
+### **Step 3: Create Snowflake Tables**
+
+Run the SQL script in Snowflake:
+
+```sql
+-- Copy and paste contents of sql/01_create_bronze_table.sql into Snowflake
+-- This creates:
+-- - SERVICENOW_CMDB_CI_COMPUTER_RAW (main table)
+-- - ETL_RUN_LOG (metadata table)
+-- - Several useful views
+```
+
+### **Step 4: Test Connections**
+
+```bash
+# Test ServiceNow and Snowflake connectivity
+go run cmd/extract/main.go -test
+```
+
+**Expected Output:**
+```
+✅ ServiceNow API connection successful!
+✅ Snowflake connection successful!
+```
+
+### **Step 5: Run Extraction**
+
+```bash
+# Extract data from cmdb_ci_computer table
+go run cmd/extract/main.go
+```
+
+**Example Output:**
+```
+[1/6] Loading configuration...
+[2/6] Connecting to ServiceNow...
+[SUCCESS] ServiceNow API connection successful!
+[3/6] Connecting to Snowflake...
+[SUCCESS] Connected to Snowflake!
+[4/6] Extracting data from ServiceNow...
+[INFO] Fetched 10000 records
+[SUCCESS] Extraction complete! Total records: 15234
+[5/6] Loading data to Snowflake...
+[SUCCESS] Data loaded successfully!
+[6/6] Verifying data in Snowflake...
+✅ EXTRACTION COMPLETE!
+```
+
+---
+
+## 📁 Project Structure
+
+```
+snow-sync/
+├── .env                              # Configuration (credentials)
+├── README.md                         # This file
+├── QUICK_START.md                    # Detailed step-by-step guide
+│
+├── cmd/
+│   └── extract/
+│       └── main.go                   # Main extraction script
+│
+├── pkg/
+│   ├── config/
+│   │   └── config.go                 # Configuration loader (.env)
+│   ├── servicenow/
+│   │   └── client.go                 # ServiceNow REST API client
+│   └── snowclient/
+│       └── client.go                 # Snowflake database client
+│
+├── sql/
+│   └── 01_create_bronze_table.sql    # Snowflake table creation
+│
+├── go.mod                            # Go dependencies
+└── go.sum                            # Dependency checksums
+```
+
+---
+
+## ⚙️ Configuration
+
+All configuration is managed through the `.env` file:
+
+### ServiceNow Configuration
+
+```bash
+# Instance
+SERVICENOW_INSTANCE=avalara.service-now.com
+SERVICENOW_BASE_URL=https://avalara.service-now.com
+
+# Authentication (Option 1: Username/Password)
+SERVICENOW_USERNAME=your_username
+SERVICENOW_PASSWORD=your_password
+
+# Authentication (Option 2: OAuth Token)
+# SERVICENOW_OAUTH_TOKEN=your_token
+
+# API Settings
+SERVICENOW_TIMEOUT=30s
+SERVICENOW_PAGE_SIZE=10000
+SERVICENOW_MAX_RETRIES=3
+SERVICENOW_TABLE_NAME=cmdb_ci_computer
+```
+
+### Snowflake Configuration
+
+```bash
+# Account Details
+SNOWFLAKE_ACCOUNT=AVALARA-AVALARA_AWS_US_WEST_2
+SNOWFLAKE_USER=YOUR.EMAIL@AVALARA.COM
+SNOWFLAKE_ROLE=PUBLIC
+SNOWFLAKE_WAREHOUSE=SECURITYENG_MAIN_COR_XS_WH
+SNOWFLAKE_DATABASE=SECDATA_DEV
+SNOWFLAKE_SCHEMA=RAW
+
+# Authentication (externalbrowser = SSO)
+SNOWFLAKE_AUTHENTICATOR=externalbrowser
+
+# Target Table
+SNOWFLAKE_TABLE_NAME=SERVICENOW_CMDB_CI_COMPUTER_RAW
+```
+
+### Extraction Settings
+
+```bash
+# Mode: full or incremental
+EXTRACTION_MODE=full
+
+# Performance
+WORKER_POOL_SIZE=5
+SNOWFLAKE_BATCH_SIZE=1000
+
+# Error Handling
+FAIL_ON_ERROR=false
+MAX_ERRORS=100
+RETRY_DELAY_SECONDS=5
+```
+
+---
+
+## 💻 Usage
+
+### Basic Extraction
+
+```bash
+# Extract cmdb_ci_computer (default table)
+go run cmd/extract/main.go
+```
+
+### Extract Different Table
+
+```bash
+# Extract servers
+go run cmd/extract/main.go -table cmdb_ci_server
+
+# Extract VMs
+go run cmd/extract/main.go -table cmdb_ci_vm_instance
+
+# Extract EC2 instances
+go run cmd/extract/main.go -table cmdb_ci_ec2_instance
+```
+
+### Test Mode
+
+```bash
+# Test connections without extracting data
+go run cmd/extract/main.go -test
+```
+
+### Available ServiceNow Tables
+
+| Table Name | Description |
+|-----------|-------------|
+| `cmdb_ci_computer` | Desktop/Laptop computers |
+| `cmdb_ci_server` | Physical servers |
+| `cmdb_ci_vm_instance` | Virtual machines |
+| `cmdb_ci_ec2_instance` | AWS EC2 instances |
+| `cmdb_ci_cloud_service_account` | Cloud accounts (AWS/Azure/GCP) |
+| `cmdb_ci_vpc` | Virtual Private Clouds |
+| `cmdb_ci_subnet` | Network subnets |
+| `cmdb_ci_ip_address` | IP addresses |
+| `cmdb_ci_netgear` | Network devices/routers |
+| `alm_hardware` | Hardware assets |
+
+---
+
+## 🗄️ Snowflake Setup
+
+### Database Schema
+
+**Bronze Layer (Raw Data):**
+```
+SECDATA_DEV.RAW.SERVICENOW_CMDB_CI_COMPUTER_RAW
+```
+
+**Metadata:**
+```
+SECDATA_DEV.METADATA.ETL_RUN_LOG
+```
+
+### Querying Data
+
+#### View Raw Data
+```sql
+USE DATABASE SECDATA_DEV;
+USE SCHEMA RAW;
+
+-- Count total records
+SELECT COUNT(*) FROM SERVICENOW_CMDB_CI_COMPUTER_RAW;
+
+-- View sample records
+SELECT * FROM SERVICENOW_CMDB_CI_COMPUTER_RAW LIMIT 10;
+```
+
+#### View Structured Data
+```sql
+-- Use the pre-built view for structured columns
+SELECT
+    NAME,
+    HOST_NAME,
+    IP_ADDRESS,
+    OPERATING_SYSTEM,
+    OPERATIONAL_STATUS,
+    OWNED_BY,
+    EXTRACTED_AT
+FROM V_SERVICENOW_CMDB_COMPUTER_STRUCTURED
+LIMIT 100;
+```
+
+#### Check Extraction Logs
+```sql
+USE SCHEMA METADATA;
+
+SELECT
+    RUN_ID,
+    SOURCE_TABLE,
+    START_TIME,
+    DURATION_SECONDS,
+    RECORDS_EXTRACTED,
+    RECORDS_INSERTED,
+    STATUS
+FROM ETL_RUN_LOG
+ORDER BY START_TIME DESC
+LIMIT 10;
+```
+
+#### Monitor Data Freshness
+```sql
+SELECT
+    SOURCE_TABLE,
+    LAST_EXTRACTION_TIME,
+    HOURS_SINCE_LAST_EXTRACTION,
+    FRESHNESS_STATUS
+FROM METADATA.V_EXTRACTION_FRESHNESS;
+```
+
+---
+
+## 🔧 Troubleshooting
+
+### ServiceNow Connection Issues
+
+**Error:** `connection test failed`
+
+**Solutions:**
+1. Verify username/password in `.env`
+2. Check if you have API access enabled in ServiceNow
+3. Try generating an OAuth token instead
+4. Contact ServiceNow admin for API credentials
+
+**How to get ServiceNow credentials:**
+```bash
+# Option 1: Search in ServiceNow
+# - Login to ServiceNow
+# - Search for "System OAuth" or "REST API Explorer"
+# - Generate a personal access token
+
+# Option 2: Request from admin
+# - Email your ServiceNow administrator
+# - Request API credentials for CMDB table access
+```
+
+### Snowflake Connection Issues
+
+**Error:** `failed to ping database`
+
+**Solutions:**
+1. Verify warehouse exists: `SHOW WAREHOUSES;`
+2. Check if using correct authenticator (externalbrowser for SSO)
+3. Verify permissions on SECDATA_DEV database
+4. Try browser authentication (should open browser window)
+
+**Test Snowflake manually:**
+```bash
+# In Snowflake UI, run:
+USE WAREHOUSE SECURITYENG_MAIN_COR_XS_WH;
+USE DATABASE SECDATA_DEV;
+USE SCHEMA RAW;
+SELECT CURRENT_VERSION();
+```
+
+### Table Does Not Exist
+
+**Error:** `table does not exist`
+
+**Solution:**
+Run the SQL setup script:
+```sql
+-- In Snowflake, execute:
+-- sql/01_create_bronze_table.sql
+```
+
+### Slow Extraction
+
+**Issue:** Extraction taking too long
+
+**Solutions:**
+1. Increase page size in `.env`:
    ```bash
-   cp .env.example .env
-   # Edit .env with your actual credentials
+   SERVICENOW_PAGE_SIZE=20000
    ```
 
-2. **Install dependencies**:
-   ```bash
-   go mod tidy
-   ```
+2. Check ServiceNow API rate limits
+3. Verify network connectivity
 
-3. **Run the service**:
-   ```bash
-   # Export assets from yesterday
-   go run main.go -type=assets -days_ago=1
+---
 
-   # Export vulnerabilities from specific date
-   go run main.go -type=vulnerabilities -date=2024-12-18
+## 🏗️ Architecture
 
-   # Export with custom batch size
-   go run main.go -type=assets -batch_size=500 -verbose
+### Data Flow
 
-   # Export assets including terminated ones
-   go run main.go -type=assets -include_terminated=true -verbose
+```
+┌─────────────────┐
+│  ServiceNow     │
+│  CMDB Tables    │
+└────────┬────────┘
+         │
+         │ REST API
+         │ (Paginated)
+         ▼
+┌─────────────────┐
+│  Golang         │
+│  Extraction     │
+│  Script         │
+└────────┬────────┘
+         │
+         │ JDBC
+         │ (Batch Insert)
+         ▼
+┌─────────────────┐
+│  Snowflake      │
+│  Bronze Layer   │
+│  (Raw JSON)     │
+└────────┬────────┘
+         │
+         │ SQL Views
+         ▼
+┌─────────────────┐
+│  Structured     │
+│  Data Views     │
+│  (Analytics)    │
+└─────────────────┘
+```
 
-   # Export only managed assets (NOTE: Currently disabled due to API limitations)
-   # go run main.go -type=assets -managed_only=true -verbose
+### Components
 
-   # Export managed assets (excluding terminated) (NOTE: Currently disabled due to API limitations)
-   # go run main.go -type=assets -managed_only=true -include_terminated=false -verbose
+**1. ServiceNow Client (`pkg/servicenow/client.go`)**
+- Connects to ServiceNow REST API
+- Handles pagination and retries
+- Extracts records in batches
 
-   # Export all assets (including terminated) from specific date
-   go run main.go -type=assets -date=2024-12-18 -include_terminated=true -verbose
-   ```
+**2. Snowflake Client (`pkg/snowclient/client.go`)**
+- Connects to Snowflake via JDBC
+- Performs batch inserts/updates (MERGE)
+- Logs extraction runs to metadata table
 
-### Command Line Options
+**3. Config Loader (`pkg/config/config.go`)**
+- Reads `.env` file
+- Validates required configuration
+- Provides typed config structs
 
-- `-type`: Export type (`assets` or `vulnerabilities`)
-- `-days_ago`: Number of days ago to fetch data (default: 1)
-- `-date`: Specific date in YYYY-MM-DD format
-- `-updated_at`: Start UNIX timestamp
-- `-all`: Extract ALL data without date filtering
-- `-include_terminated`: Include terminated assets (default: false, excludes terminated assets)
-- `-managed_only`: Extract only managed assets (NOTE: Currently disabled due to API filter limitations)
-- `-output`: Output directory (default: `data`)
-- `-batch_size`: Batch size for processing (default: 1000)
-- `-verbose`: Enable verbose logging
+**4. Main Script (`cmd/extract/main.go`)**
+- Orchestrates the full extraction pipeline
+- Error handling and logging
+- Progress reporting
 
-## 🔧 Configuration
+---
 
-The service uses Viper for configuration management with the following sources:
+## 📅 Scheduling (Optional)
 
-1. **Environment Variables** (recommended for production)
-2. **Configuration files** (`config.yaml`)
-3. **Default values**
-
-### Required Environment Variables
+### Cron Job for Daily Extraction
 
 ```bash
-# Tenable API Configuration
-TENABLE_ACCESS_KEY=your_access_key
-TENABLE_SECRET_KEY=your_secret_key
-TENABLE_BASE_URL=https://cloud.tenable.com
-
-# Snowflake Configuration (for data ingestion)
-SNOWFLAKE_ACCOUNT=your_account
-SNOWFLAKE_USER=your_user
-SNOWFLAKE_ROLE=your_role
-SNOWFLAKE_WAREHOUSE=your_warehouse
-SNOWFLAKE_DATABASE=your_database
-SNOWFLAKE_SCHEMA=your_schema
-SNOWFLAKE_PRIVATE_KEY=your_private_key
-SNOWFLAKE_PRIVATE_KEY_PASSPHRASE=your_passphrase
+# Add to crontab: crontab -e
+# Run every day at 2 AM (replace /path/to/snow-sync with your actual path)
+0 2 * * * cd /path/to/snow-sync && go run cmd/extract/main.go >> logs/daily.log 2>&1
 ```
 
-## 🧪 Testing
+### GitLab CI/CD Pipeline
 
-### Unit Tests
+A `.gitlab-ci.yml` file is already configured with:
 
-```bash
-# Run all tests
-go test ./...
+- **build_and_test** - Tests connections before extraction
+- **extract_servicenow_data** - Automated scheduled extraction
+- **extract_specific_table** - Manual extraction for specific tables
+- **daily_sync** - Daily scheduled sync
 
-# Run with coverage
-go test -cover ./...
+Configure GitLab CI/CD variables in your project settings:
+- `SERVICENOW_USERNAME`
+- `SERVICENOW_PASSWORD`
+- `SNOWFLAKE_ACCOUNT`
+- `SNOWFLAKE_USER`
+- `SNOWFLAKE_WAREHOUSE`
+- `SNOWFLAKE_DATABASE`
+- `SNOWFLAKE_SCHEMA`
 
-# Run specific test
-go test -v ./tests -run TestConfigurationValidation
+---
+
+## 📊 Data Quality
+
+### Built-in Features
+
+- ✅ **Duplicate Detection** - Primary key constraint on `RECORD_ID`
+- ✅ **Change Tracking** - MD5 hash comparison for incremental updates
+- ✅ **Audit Trail** - Complete extraction history in `ETL_RUN_LOG`
+- ✅ **Freshness Monitoring** - Alerts for stale data (>24 hours)
+- ✅ **Error Logging** - Failed records logged with error messages
+
+### Monitoring Queries
+
+```sql
+-- Data completeness check
+SELECT
+    COUNT(*) as total_records,
+    COUNT(DISTINCT RECORD_ID) as unique_records,
+    COUNT(*) - COUNT(DISTINCT RECORD_ID) as duplicates
+FROM SERVICENOW_CMDB_CI_COMPUTER_RAW;
+
+-- Extraction success rate
+SELECT
+    RUN_ID,
+    RECORDS_EXTRACTED,
+    RECORDS_INSERTED,
+    RECORDS_FAILED,
+    (RECORDS_INSERTED * 100.0 / RECORDS_EXTRACTED) as success_rate_pct
+FROM METADATA.ETL_RUN_LOG
+ORDER BY START_TIME DESC
+LIMIT 10;
 ```
 
-### Integration Tests
+---
 
-```bash
-# Run integration tests (requires valid credentials)
-INTEGRATION_TEST=true go test -v ./tests -run TestTenableIntegration
-```
+## 🔐 Security
 
-### Benchmark Tests
+### Credentials Management
+- ✅ All secrets stored in `.env` (never committed to git)
+- ✅ `.env` added to `.gitignore`
+- ✅ Support for OAuth tokens (no password storage)
+- ✅ Snowflake SSO authentication (externalbrowser)
 
-```bash
-# Run benchmark tests
-BENCHMARK_TEST=true go test -bench=. ./tests
-```
+### Best Practices
+- Use service accounts for API access
+- Rotate credentials regularly
+- Use read-only permissions for ServiceNow API
+- Restrict Snowflake role to minimum required permissions
 
-## 🐳 Docker Deployment
+---
 
-### Build Image
+## 📚 Additional Resources
 
-```bash
-docker build -t tenable-ingestion .
-```
+- [ServiceNow REST API Documentation](https://developer.servicenow.com/dev.do#!/reference/api/vancouver/rest)
+- [Snowflake Go Driver](https://docs.snowflake.com/en/user-guide/go-driver)
+- [QUICK_START.md](./QUICK_START.md) - Detailed step-by-step guide
 
-### Run Container
+---
 
-```bash
-docker run -d \
-  --name tenable-ingestion \
-  -p 8080:8080 \
-  -e TENABLE_ACCESS_KEY=your_key \
-  -e TENABLE_SECRET_KEY=your_secret \
-  tenable-ingestion
-```
+## 📞 Support
 
-## 📊 Performance Features
+**For Issues:**
+1. Check [Troubleshooting](#troubleshooting) section
+2. Verify `.env` configuration
+3. Test connections with `-test` flag
+4. Review Snowflake permissions
 
-- **Concurrent Processing**: 5 concurrent downloads for optimal performance
-- **Batching**: Configurable batch sizes for memory efficiency
-- **File Splitting**: Automatic splitting of large files (>100MB)
-- **Rate Limiting**: Built-in API rate limiting and retry logic
-- **Memory Management**: Efficient memory usage for large datasets
+**For ServiceNow API Access:**
+- Contact ServiceNow administrator
+- Request API credentials for CMDB tables
 
-## 🔒 Security Features
+**For Snowflake Access:**
+- Verify warehouse: `SECURITYENG_MAIN_COR_XS_WH`
+- Check database permissions: `SECDATA_DEV`
 
-- **No Hardcoded Credentials**: All secrets via environment variables
-- **Private Key Authentication**: Secure Snowflake authentication
-- **Non-root Container**: Docker container runs as non-root user
-- **Input Validation**: Comprehensive input validation and sanitization
-- **Audit Logging**: Detailed logging for compliance and debugging
+---
 
-## 📈 Data Flow
+## ✅ Next Steps
 
-1. **Configuration Loading**: Viper loads config from environment/files
-2. **Service Initialization**: Business logic service with DAO injection
-3. **Export Request**: DAO makes authenticated API calls to Tenable
-4. **Chunk Processing**: Concurrent download and processing of data chunks
-5. **Data Transformation**: Business logic applies transformations and metadata
-6. **File Output**: NDJSON files with proper formatting and splitting
-7. **Snowflake Integration**: Optional data ingestion to Snowflake
+1. ✅ Get ServiceNow API credentials
+2. ✅ Update `.env` with credentials
+3. ✅ Run Snowflake setup SQL
+4. ✅ Test connections: `go run cmd/extract/main.go -test`
+5. ✅ Run first extraction: `go run cmd/extract/main.go`
+6. ✅ Verify data in Snowflake
+7. ✅ Schedule automated runs (optional)
 
-## 🚀 GitLab CI/CD Integration
+---
 
-The service is designed to integrate with GitLab CI/CD pipelines:
-
-- **Environment Variables**: All secrets managed via GitLab variables
-- **Artifact Management**: Generated files can be uploaded as artifacts
-- **Snowflake CLI**: Integration with Snowflake CLI for data ingestion
-- **Health Checks**: Built-in health check endpoints for monitoring
-
-### Pipeline Control
-
-The pipeline provides three different extraction jobs:
-
-1. **`extract_tenable_data`** (default): Extracts both assets and vulnerabilities
-2. **`extract_assets_only`** (manual): Extracts only asset data
-3. **`extract_vulnerabilities_only`** (manual): Extracts only vulnerability data
-
-#### Environment Variable Control
-
-You can control what gets extracted by setting these environment variables:
-
-```bash
-# Extract only assets
-EXTRACT_ASSETS=true
-EXTRACT_VULNERABILITIES=false
-
-# Extract only vulnerabilities  
-EXTRACT_ASSETS=false
-EXTRACT_VULNERABILITIES=true
-
-# Extract both (default)
-EXTRACT_ASSETS=true
-EXTRACT_VULNERABILITIES=true
-```
-
-#### Command Line Control
-
-For local development, you can run specific types:
-
-```bash
-# Extract only assets
-go run main.go -type=assets -days_ago=1
-
-# Extract only vulnerabilities
-go run main.go -type=vulnerabilities -days_ago=1
-```
-
-#### Pipeline Variable Control
-
-In GitLab CI, you can override extraction behavior:
-
-```yaml
-variables:
-  EXTRACT_ASSETS: "true"
-  EXTRACT_VULNERABILITIES: "false"
-```
-
-## 📋 RELE Compliance Checklist
-
-- ✅ Unit tests for all service and DAO layers
-- ✅ Integration tests with actual API calls
-- ✅ Test coverage >70%
-- ✅ All secrets via environment variables (no hardcoded values)
-- ✅ Code linting and formatting
-- ✅ Docker container with health checks
-- ✅ Comprehensive error handling and logging
-- ✅ Graceful shutdown and signal handling
-
-## 🔧 Development Guidelines
-
-### Code Style
-
-- Use Go structs with `json:"field_name"` tags for API responses
-- Implement batching logic with configurable batch sizes
-- Handle all external calls in DAO layer
-- Push errors back up the stack to main
-- Use tool-agnostic reusable utilities
-
-### Error Handling
-
-- Don't suppress errors silently
-- Provide meaningful error messages
-- Implement retry logic for transient failures
-- Log errors with appropriate context
-
-### Testing
-
-- Define interfaces for external dependencies
-- Use mocks for unit testing
-- Implement integration tests for API calls
-- Add benchmark tests for performance validation
-
-## 📚 Documentation
-
-- [Avalara Security MVC Guidelines](./docs/MVC_GUIDELINES.md)
-- [RELE Compliance Requirements](./docs/RELE_COMPLIANCE.md)
-- [Snowflake Integration Guide](./docs/SNOWFLAKE_INTEGRATION.md)
-- [API Documentation](./docs/API.md) 
+**Project maintained by Avalara Security Engineering Team**

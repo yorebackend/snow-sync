@@ -2,111 +2,62 @@ stages:
   - build
   - extract
   - daily-sync
-  - verify
 
 variables:
-  TENABLE_DATA_DIR: "data"
-  # Note: This pipeline only uploads data to Snowflake variant tables.
-  # Data transformation is handled by Snowflake tasks that run stored procedures automatically.
-  # Required environment variables: See env.example for complete list
+  SERVICENOW_DATA_DIR: "data"
+  # ServiceNow to Snowflake data extraction pipeline
+  # Required environment variables: See .env for configuration
 
-validate_config:
+build_and_test:
   stage: build
-  image: alpine:latest
+  image: golang:1.21
   before_script:
-    - apk add --no-cache curl jq bash
+    - go mod download
   script:
-    - bash automation/scripts/validate_environment.sh
+    - echo "Building ServiceNow extraction tool..."
+    - go build -o snow-sync cmd/extract/main.go
+    - echo "Testing connections..."
+    - go run cmd/extract/main.go -test
   tags: [aws, prd, us-west-2]
 
-extract_tenable_data:
+extract_servicenow_data:
   stage: extract
   image: golang:1.21
   timeout: 60m
-  variables:
-    EXTRACT_ASSETS: "true"
-    EXTRACT_VULNERABILITIES: "true"
   before_script:
-    - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
     - go mod download
   script:
-    - echo "🔄 Extracting data from Tenable API..."
-    - bash automation/scripts/extract_and_validate.sh
-    - echo "📤 Uploading to Snowflake variant tables..."
-    - bash automation/scripts/setup_snowflake_upload.sh
-    - bash automation/scripts/test_python_env.sh
-    - source /tmp/venv/bin/activate && python3 complete_asset_pipeline.py
-    - echo "✅ Upload complete! Transformation handled by Snowflake tasks."
+    - echo "Extracting CMDB data from ServiceNow..."
+    - go run cmd/extract/main.go
+    - echo "Data loaded to Snowflake successfully!"
   tags: [aws, prd, us-west-2]
+  only:
+    - schedules
 
-extract_assets_only:
-  stage: extract
-  image: golang:1.21
-  timeout: 60m
-  when: manual
-  allow_failure: true
-  variables:
-    EXTRACT_ASSETS: "true"
-    EXTRACT_VULNERABILITIES: "false"
-  before_script:
-    - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
-    - go mod download
-  script:
-    - echo "🔄 Extracting ASSETS ONLY from Tenable API..."
-    - bash automation/scripts/extract_and_validate.sh
-    - echo "📤 Uploading assets to Snowflake..."
-    - bash automation/scripts/setup_snowflake_upload.sh
-    - bash automation/scripts/test_python_env.sh
-    - source /tmp/venv/bin/activate && python3 complete_asset_pipeline.py
-    - echo "✅ Asset upload complete!"
-  tags: [aws, prd, us-west-2]
-
-extract_vulnerabilities_only:
+extract_specific_table:
   stage: extract
   image: golang:1.21
   timeout: 60m
   when: manual
-  allow_failure: true
-  variables:
-    EXTRACT_ASSETS: "false"
-    EXTRACT_VULNERABILITIES: "true"
   before_script:
-    - apt-get update && apt-get install -y git ca-certificates curl jq python3 python3-pip python3-venv
     - go mod download
   script:
-    - echo "🔄 Extracting VULNERABILITIES ONLY from Tenable API..."
-    - bash automation/scripts/extract_and_validate.sh
-    - echo "📤 Uploading vulnerabilities to Snowflake..."
-    - bash automation/scripts/setup_snowflake_upload.sh
-    - bash automation/scripts/test_python_env.sh
-    - source /tmp/venv/bin/activate && python3 complete_asset_pipeline.py
-    - echo "✅ Vulnerability upload complete!"
+    - echo "Extracting ${SERVICENOW_TABLE} from ServiceNow..."
+    - go run cmd/extract/main.go -table ${SERVICENOW_TABLE}
+    - echo "Data loaded to Snowflake successfully!"
   tags: [aws, prd, us-west-2]
 
 daily_sync:
   stage: daily-sync
-  image: python:3.11-slim
+  image: golang:1.21
   timeout: 30m
   before_script:
-    - bash automation/scripts/setup_snowflake_upload.sh
-    - bash automation/scripts/test_python_env.sh
+    - go mod download
   script:
-    - echo "🔄 Starting daily data upload..."
-    - echo "📋 Pipeline uploads data to Snowflake variant tables"
-    - echo "🤖 Snowflake tasks handle transformation automatically"
-    - source /tmp/venv/bin/activate && python3 complete_asset_pipeline.py
-    - echo "✅ Daily upload completed successfully"
+    - echo "Starting daily ServiceNow CMDB sync..."
+    - go run cmd/extract/main.go
+    - echo "Daily sync completed successfully!"
   tags: [aws, prd, us-west-2]
-
-verify_upload:
-  stage: verify
-  image: python:3.11-slim
-  before_script:
-    - bash automation/scripts/setup_verification.sh
-  script:
-    - echo "🔍 Verifying data uploaded to Snowflake variant tables..."
-    - python3 automation/scripts/verify_snowflake_upload.py
-    - echo "✅ Verification complete!"
-    - echo "📌 Note - Transformation to cleaned tables is handled by Snowflake tasks"
-  tags: [aws, prd, us-west-2]
+  only:
+    - schedules
 
